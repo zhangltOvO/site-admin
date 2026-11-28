@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": 19,
+  "revision": 23,
   "enabled": true,
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
@@ -149,9 +149,9 @@
     },
     {
       "id": "docmx0pwkv9",
-      "title": "园区绿色改造核算工具",
-      "file": "files/new5.pdf",
-      "type": "pdf",
+      "title": "园区绿色改造核算工具 源代码",
+      "file": "files/_________________.txt",
+      "type": "txt",
       "date": "2026-11-28",
       "desc": "",
       "summary": "",
@@ -170,5 +170,5 @@
       "date": "2026-11-28"
     }
   ],
-  "updated_at": "2026-11-28T18:04:17.180Z"
+  "updated_at": "2026-11-28T18:06:31.762Z"
 }
