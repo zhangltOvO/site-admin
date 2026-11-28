@@ -76,6 +76,7 @@
         <button data-p="icon">网页图标</button>
         <button data-p="docs">文档管理</button>
         <button data-p="modules">模块管理</button>
+        <button data-p="preload">预载策略</button>
         <button data-p="tools">常用管理</button>
       </nav>
 
@@ -229,6 +230,83 @@
             <div class="btn-row"><button class="btn" id="btn-add-module">＋ 新增模块</button></div>
             <div id="modules-table-box"></div>
             <div class="status" id="modules-status"></div>
+          </div>
+        </section>
+
+        <!-- 预载策略 -->
+        <section class="pane" data-pane="preload" hidden>
+          <div class="admin-panel">
+            <h2>文件预载策略</h2>
+            <p class="panel-note">
+              控制网页是否在加载时提前把文档拉进浏览器缓存，让点击查看时更快。
+              自动预载一律在首屏字体与样式加载完成后、浏览器空闲时进行，并且逐个串行下载，不与首屏抢带宽。
+              检测到系统「省流量模式」或 2G 网络时会自动跳过预载。
+            </p>
+            <div class="field">
+              <label for="preload-mode">预载模式</label>
+              <select id="preload-mode" data-bind="preload.mode">
+                <option value="smart">智能预载（推荐）</option>
+                <option value="all">全部预载（加载即下载所有文件）</option>
+                <option value="off">关闭预载</option>
+              </select>
+            </div>
+            <p class="panel-note" id="preload-mode-note"></p>
+          </div>
+
+          <div class="admin-panel">
+            <h2>自动预热（空闲时）</h2>
+            <div class="switch-row">
+              <label class="switch">
+                <input type="checkbox" id="preload-idle" data-bind="preload.on_idle">
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+              <div>
+                <div class="switch-title">首屏空闲后开始预热</div>
+                <div class="switch-desc">关闭后，只有访客主动悬停卡片才会预载。</div>
+              </div>
+            </div>
+            <div class="switch-row">
+              <label class="switch">
+                <input type="checkbox" id="preload-viewer" data-bind="preload.prefetch_viewer">
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+              <div>
+                <div class="switch-title">预热查看页骨架</div>
+                <div class="switch-desc">viewer.html 约 1.3KB，点击卡片时页面结构可立即出现。</div>
+              </div>
+            </div>
+            <div class="switch-row">
+              <label class="switch">
+                <input type="checkbox" id="preload-previews" data-bind="preload.prefetch_previews">
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+              <div>
+                <div class="switch-title">预热展板预览图</div>
+                <div class="switch-desc">168KB 的轻量预览图；原图（2.7MB）不会自动下载。</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="admin-panel">
+            <h2>悬停预载（按意图）</h2>
+            <div class="switch-row">
+              <label class="switch">
+                <input type="checkbox" id="preload-hover" data-bind="preload.on_hover">
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+              <div>
+                <div class="switch-title">鼠标悬停 / 键盘聚焦 / 触摸卡片时预取该文档</div>
+                <div class="switch-desc">只下载访客真正指向的那一份，命中率最高、浪费最少。</div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="preload-delay">触发延迟（毫秒，0–2000）</label>
+              <input type="number" id="preload-delay" min="0" max="2000" step="50" data-bind="preload.hover_delay_ms">
+            </div>
+            <p class="panel-note">
+              说明：PDF 支持分段加载，浏览器本身就能边下边显示，无需等整份下完；预载主要收益是提前建立连接与缓存首段。
+              图片预览图的缓存命中效果最明显。修改后点右上角「发布到站点」，1–2 分钟生效。
+            </p>
           </div>
         </section>
 
