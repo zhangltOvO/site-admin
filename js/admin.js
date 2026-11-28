@@ -16,11 +16,13 @@
   var BRANCH = "main";
   var SEALED_KEY = "hrgc_admin_sealed_v1";
   var REDIRECT_KEY = "hrgc_redirect_target";
+  var CFG_KEY = "hrgc_admin_cfg_v1";      // 已发布配置（本机缓存）
+  var DRAFT_KEY = "hrgc_admin_draft_v1";  // 未发布草稿，刷新不丢
   var SITE_URL = "https://hrgc.cc.cd/";
 
   /* 与主站 config.json 完全一致的默认配置，用于「恢复默认」 */
   var DEFAULT = {
-    version: 1, enabled: true,
+    version: 1, revision: 1, enabled: true,
     site: {
       title: "郑州上街中铝产业园绿色改造方案",
       subtitle: "2026 年全国青少年科学研究探究建模能力大赛 · 项目资料站",
@@ -37,6 +39,8 @@
       meta_team: "团队：", card_updated: "更新 ", card_view: "查看 →",
       badge_ready: "已上线", badge_pending: "开发中 · 预留入口", module_open: "打开工具",
       foot_team_suffix: " 项目组", doc_pdf: "PDF 文档", doc_image: "图片",
+      viewer_open_file: "打开 / 下载文件",
+      viewer_no_preview: "此类型文件无法在网页内预览，请点上方按钮打开或下载。",
       viewer_brand: "← 项目资料站", viewer_back: "← 返回主界面",
       viewer_open_pdf: "在新标签页打开 PDF", viewer_not_found: "未找到对应文档",
       viewer_not_found_desc: "请从主界面选择要查看的文件。",
@@ -55,6 +59,13 @@
       mode: "smart", on_idle: true, on_hover: true,
       prefetch_viewer: true, prefetch_previews: true, hover_delay_ms: 250
     },
+    docTypes: [
+      { id: "pdf", label: "", ext: "pdf" },
+      { id: "image", label: "", ext: "png,jpg,jpeg,gif,webp,svg,bmp" },
+      { id: "ppt", label: "PPT 演示", ext: "ppt,pptx,pps,pot,ppsx,pptm" },
+      { id: "html", label: "HTML 网页", ext: "html,htm" },
+      { id: "excel", label: "Excel 表格", ext: "xls,xlsx,xlsm,xlsb,csv" }
+    ],
     docs: [
       { id: "shenbao", title: "大赛申报书", file: "files/shenbao.pdf", type: "pdf", date: "2026-11-06", desc: "2026 年全国青少年科学研究探究建模能力大赛申报书", summary: "项目基本信息、研究背景与选题依据、研究方案与预期成果的正式申报材料。" },
       { id: "report", title: "研究报告", file: "files/report.pdf", type: "pdf", date: "2026-11-06", desc: "郑州上街中铝产业园绿色改造方案 · 研究报告", summary: "围绕废水梯级利用与集中回用、熔炼余热回收与园区热网、铝灰及固废集中资源化三大循环系统，构建产业循环共生链，并给出投资与回收期测算。" },
@@ -105,18 +116,31 @@
     }
     cur[parts[parts.length - 1]] = v;
   }
+  /* 关键：旧的 normalize 只放行 6 个固定对象 + docs/modules，
+     任何新增顶层设置（docTypes、revision、模块 kind 等）刷新后都会被吞掉，
+     表现就是「改了没保存 / 又变回初始值」。这里改为保留全部顶层字段。 */
   function normalize(j) {
     var c = clone(DEFAULT);
-    if (!j || typeof j !== "object") return c;
-    if (j.enabled !== undefined) c.enabled = j.enabled;
-    if (j.version !== undefined) c.version = j.version;
-    ["site", "labels", "theme", "icon", "maintenance", "preload"].forEach(function (k) {
-      if (j[k] && typeof j[k] === "object") {
-        Object.keys(j[k]).forEach(function (kk) { c[k][kk] = j[k][kk]; });
+    if (!j || typeof j !== "object") return ensureShape(c);
+    Object.keys(j).forEach(function (k) {
+      var v = j[k];
+      if (["site", "labels", "theme", "icon", "maintenance", "preload"].indexOf(k) >= 0) {
+        if (v && typeof v === "object") {
+          c[k] = c[k] || {};
+          Object.keys(v).forEach(function (kk) { c[k][kk] = v[kk]; });
+        }
+      } else {
+        c[k] = v;
       }
     });
-    if (Array.isArray(j.docs)) c.docs = j.docs;
-    if (Array.isArray(j.modules)) c.modules = j.modules;
+    return ensureShape(c);
+  }
+  function ensureShape(c) {
+    if (!Array.isArray(c.docTypes) || !c.docTypes.length) c.docTypes = clone(DEFAULT.docTypes);
+    c.docTypes = c.docTypes.filter(function (t) { return t && t.id; });
+    if (!Array.isArray(c.docs)) c.docs = clone(DEFAULT.docs);
+    if (!Array.isArray(c.modules)) c.modules = clone(DEFAULT.modules);
+    c.revision = Number(c.revision) || 1;
     return c;
   }
 
@@ -214,6 +238,26 @@
     var j = {}; try { j = await r.json(); } catch (e) {}
     return { ok: false, status: r.status, message: j.message || r.status };
   }
+  async function deleteFile(repo, path, message) {
+    var old = await readFile(repo, path);
+    if (!old) return { ok: true };
+    var r = await fetch(API + "/repos/" + OWNER + "/" + repo + "/contents/" + encPath(path), {
+      method: "DELETE",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ message: message || ("后台删除 " + path), sha: old.sha, branch: BRANCH })
+    });
+    if (r.ok) return { ok: true };
+    var j = {}; try { j = await r.json(); } catch (e) {}
+    return { ok: false, message: j.message || r.status };
+  }
+  function fileToText(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result)); };
+      r.onerror = reject;
+      r.readAsText(file, "UTF-8");
+    });
+  }
   function fileToB64(file) {
     return new Promise(function (resolve, reject) {
       var r = new FileReader();
@@ -274,37 +318,85 @@
     status("login-status", "已退出。", "ok");
   }
 
-  /* ---------- 配置读取 / 发布 ---------- */
+  /* ---------- 配置读取 / 统一保存 ---------- */
+  function cacheRead(key) {
+    try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+  }
+  function cacheWrite(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
   async function loadConfig(quiet) {
-    var j = null;
+    /* 先用本机「已发布配置」渲染，避免刷新瞬间回到初始值 */
+    var cached = cacheRead(CFG_KEY);
+    if (cached) { CFG = normalize(cached); SAVED = JSON.stringify(CFG); renderAll(); }
+
+    var j = null, from = "";
     try {
       var f = await readFile(REPO_MAIN, "config.json");
-      if (f && f.text) j = JSON.parse(f.text);
-      else throw new Error("empty");
-    } catch (e) {
+      if (f && f.text) { j = JSON.parse(f.text); from = "线上"; }
+    } catch (e) {}
+    if (!j && cached) { j = cached; from = "本机缓存"; }
+    if (!j) {
       try {
         var r = await fetch("config.json?t=" + Date.now(), { cache: "no-store" });
-        if (r.ok) j = await r.json();
+        if (r.ok) { j = await r.json(); from = "后台配置副本"; }
       } catch (e2) {}
     }
     CFG = normalize(j);
     SAVED = JSON.stringify(CFG);
+    cacheWrite(CFG_KEY, CFG);
+
+    /* 恢复未发布草稿：刷新页面不再丢失已改未保存的内容 */
+    var draft = cacheRead(DRAFT_KEY), restored = false;
+    if (draft && JSON.stringify(normalize(draft)) !== SAVED) {
+      CFG = normalize(draft); restored = true;
+    }
     renderAll();
     loadCommits();
-    if (!quiet) toast(j ? "已读取线上配置。" : "线上配置读取失败，已载入本地默认配置。");
+    if (!quiet) toast(restored ? "已恢复上次未发布的修改，请点「保存本页设置」写入配置库。" : "已读取" + from + "配置。");
+    status("save-status", restored ? "检测到未发布的修改，已恢复草稿。" : "配置已与配置库同步。", restored ? "err" : "ok");
   }
 
+  /* 统一保存：收集全部表单 -> 覆盖写入主站与后台两个 config.json -> 同步本机缓存。
+     所有设置界面（含各面板的「保存本页设置」）都走这一个出口。 */
+  var saving = false;
   async function publish() {
-    if (!TOKEN) { toast("请先登录。"); return; }
+    if (saving) return false;
+    if (!TOKEN) { toast("请先登录。"); return false; }
+    saving = true;
+    collectAll();
+    CFG.revision = (Number(CFG.revision) || 0) + 1;
+    CFG.updated_at = new Date().toISOString();
     var text = JSON.stringify(CFG, null, 2) + "\n";
-    var r = await putFile(REPO_MAIN, "config.json", text, "后台发布站点配置（" + new Date().toISOString().slice(0, 10) + "）");
-    if (!r.ok) { toast("发布失败：" + r.message); return; }
+    status("save-status", "正在保存并同步配置库…", "");
+
+    var r = await putFile(REPO_MAIN, "config.json", text,
+      "后台保存设置（revision " + CFG.revision + "）");
+    if (!r.ok) {
+      saving = false;
+      cacheWrite(DRAFT_KEY, CFG);
+      status("save-status", "保存失败：" + r.message + "；修改已保留为本机草稿，刷新不会丢失。", "err");
+      toast("保存失败，修改已暂存本机。");
+      updateDirty();
+      return false;
+    }
+    /* 同步后台站点自己的配置副本：令牌失效时也不会退回初始快照 */
+    var r2 = await putFile(REPO_ADMIN, "config.json", text,
+      "后台同步配置副本（revision " + CFG.revision + "）");
     SAVED = JSON.stringify(CFG);
+    cacheWrite(CFG_KEY, CFG);
+    localStorage.removeItem(DRAFT_KEY);
     updateDirty();
-    toast("已发布，GitHub Pages 通常 1–2 分钟内生效。");
+    loadCommits();
+    saving = false;
+    status("save-status", "设置已覆盖写入主站配置库（revision " + CFG.revision + "）" +
+      (r2.ok ? "，后台副本已同步。" : "；后台副本同步失败：" + r2.message + "（不影响主站）。"),
+      r2.ok ? "ok" : "err");
+    toast(r2.ok ? "设置已保存并同步，1–2 分钟内生效。" : "主站已保存，后台副本同步失败。");
+    return true;
   }
 
-  function touch() { updateDirty(); }
+  function touch() { cacheWrite(DRAFT_KEY, CFG); updateDirty(); }
   function updateDirty() {
     var dirty = CFG && JSON.stringify(CFG) !== SAVED;
     $("dirty-bar").hidden = !dirty;
@@ -381,6 +473,7 @@
     { title: "页脚与查看页", fields: [
       ["labels.foot_team_suffix", "页脚团队后缀"], ["labels.viewer_brand", "查看页返回顶栏文字"],
       ["labels.viewer_back", "返回主界面按钮"], ["labels.viewer_open_pdf", "新标签打开 PDF 按钮"],
+      ["labels.viewer_open_file", "打开 / 下载文件按钮"], ["labels.viewer_no_preview", "无法内嵌预览提示"],
       ["labels.viewer_not_found", "文档不存在标题"], ["labels.viewer_not_found_desc", "文档不存在说明"],
       ["labels.viewer_date", "更新日期前缀"], ["labels.viewer_file", "文件名前缀"]
     ]}
@@ -478,9 +571,7 @@
     var tn = '<input type="text" data-bind="docs.' + i + '.title" value="' + esc(d.title) + '">';
     var fn = '<input type="text" data-bind="docs.' + i + '.file" value="' + esc(d.file) + '">' +
       '<span class="doc-id">ID: ' + esc(d.id) + '</span>';
-    var ty = '<select data-bind="docs.' + i + '.type">' +
-      '<option value="pdf"' + (d.type === "pdf" ? " selected" : "") + '>PDF</option>' +
-      '<option value="image"' + (d.type === "image" ? " selected" : "") + '>图片</option></select>';
+    var ty = '<select data-bind="docs.' + i + '.type">' + typeOptions(d.type) + '</select>';
     var dt = '<input type="text" data-bind="docs.' + i + '.date" value="' + esc(d.date) + '">';
     var ds = '<input type="text" data-bind="docs.' + i + '.desc" value="' + esc(d.desc) + '">';
     var sm = '<textarea data-bind="docs.' + i + '.summary" rows="2">' + esc(d.summary) + '</textarea>';
@@ -500,7 +591,8 @@
 
   function moduleRow(m, i) {
     return "<tr>" +
-      '<td><input type="text" data-bind="modules.' + i + '.name" value="' + esc(m.name) + '"></td>' +
+      '<td><input type="text" data-bind="modules.' + i + '.name" value="' + esc(m.name) + '">' +
+        (m.kind === "html" ? '<span class="type-lock">HTML 子页</span>' : '') + '</td>' +
       '<td><select data-bind="modules.' + i + '.status">' +
         '<option value="pending"' + (m.status === "pending" ? " selected" : "") + '>开发中</option>' +
         '<option value="ready"' + (m.status === "ready" ? " selected" : "") + '>已上线</option></select></td>' +
@@ -530,31 +622,178 @@
     $("preload-delay").value = (p.hover_delay_ms == null || p.hover_delay_ms === "") ? 250 : p.hover_delay_ms;
     var notes = {
       off: "已关闭：网页不会在后台下载任何文档，只有访客点击时才开始加载。",
-      smart: "推荐：空闲时预热约 170KB 的轻量资源；鼠标停在卡片上约 0.25 秒后，只预取那一份文档。几乎不占带宽。",
-      all: "注意：会串行下载全部文档（合计约 8.5MB）。当前托管线路较慢，预载可能持续数分钟，且首屏之后的带宽会被占满。仅建议在访问量小、网络快时使用。"
+      smart: "推荐：空闲时预热查看页骨架与展板预览图；鼠标停在卡片上约 0.25 秒后，只预取那一份文档。几乎不占带宽。",
+      all: "注意：会串行预载全部可内嵌预览的文档（PDF / 图片 / HTML）。PPT、Excel 等无法内嵌预览的类型不会自动下载，避免占满慢速线路。"
     };
     $("preload-mode-note").textContent = notes[mode];
     $("preload-mode-note").className = "panel-note" + (mode === "all" ? " warn" : "");
   }
 
+  /* ---------- 文件类型管理 ---------- */
+  function typeOptions(cur) {
+    var list = CFG.docTypes || [], seen = {}, html = "";
+    list.forEach(function (t) {
+      if (!t || !t.id || seen[t.id]) return;
+      seen[t.id] = 1;
+      var label = t.label || (t.id === "pdf" ? "PDF 文档" : t.id === "image" ? "图片" : t.id.toUpperCase());
+      html += '<option value="' + esc(t.id) + '"' + (cur === t.id ? " selected" : "") + '>' + esc(label) + '</option>';
+    });
+    if (cur && !seen[cur]) {
+      html = '<option value="' + esc(cur) + '" selected>' + esc(cur) + '（类型已移除）</option>' + html;
+    }
+    return html;
+  }
+  function renderTypes() {
+    var head = "<tr><th>类型 ID</th><th>显示名称</th><th>关联扩展名</th><th>操作</th></tr>";
+    var builtinIds = ["pdf", "image", "ppt", "html", "excel"];
+    var rows = (CFG.docTypes || []).map(function (t, i) {
+      var builtin = builtinIds.indexOf(t.id) >= 0;
+      var used = (CFG.docs || []).filter(function (d) { return d && d.type === t.id; }).length;
+      return "<tr>" +
+        '<td><span class="type-id">' + esc(t.id) + '</span>' + (builtin ? '<span class="type-lock">内置</span>' : '') + '</td>' +
+        '<td><input type="text" data-bind="docTypes.' + i + '.label" value="' + esc(t.label || "") + '" placeholder="留空显示 ID"></td>' +
+        '<td><input type="text" data-bind="docTypes.' + i + '.ext" value="' + esc(t.ext || "") + '" placeholder="doc,docx"></td>' +
+        '<td><button class="mini-btn danger" data-act="type-del" data-i="' + i + '"' +
+          (used ? ' disabled title="有 ' + used + ' 个文档正在使用"' : '') + '>删除</button>' +
+          (used ? '<span class="type-lock">使用中 ×' + used + '</span>' : '') + '</td></tr>';
+    }).join("");
+    var box = $("types-box");
+    if (box) box.innerHTML = '<table class="edit-table type-table">' + head + rows + '</table>';
+  }
+  function newDocType() {
+    var id = String($("new-type-id").value || "").trim().toLowerCase();
+    var label = String($("new-type-label").value || "").trim();
+    var ext = String($("new-type-ext").value || "").trim().toLowerCase().replace(/\s+/g, "");
+    if (!/^[a-z0-9_-]{1,24}$/.test(id)) { status("types-status", "类型 ID 只能用小写字母、数字、- 或 _，长度 1–24。", "err"); return; }
+    if ((CFG.docTypes || []).some(function (t) { return t.id === id; })) { status("types-status", "该类型 ID 已存在。", "err"); return; }
+    if (!label) { status("types-status", "请填写显示名称。", "err"); return; }
+    CFG.docTypes = CFG.docTypes || [];
+    CFG.docTypes.push({ id: id, label: label, ext: ext });
+    $("new-type-id").value = ""; $("new-type-label").value = ""; $("new-type-ext").value = "";
+    renderTypes(); renderDocs(); touch();
+    status("types-status", "已新增类型「" + label + "」，点「保存本页设置」写入配置库。", "ok");
+  }
+  function deleteDocType(i) {
+    var t = (CFG.docTypes || [])[i];
+    if (!t) return;
+    var used = (CFG.docs || []).filter(function (d) { return d && d.type === t.id; }).length;
+    if (used) { status("types-status", "有 " + used + " 个文档正在使用此类型，请先改它们的类型。", "err"); return; }
+    if (!confirm("确定删除类型「" + (t.label || t.id) + "」？")) return;
+    CFG.docTypes.splice(i, 1);
+    renderTypes(); renderDocs(); touch();
+    status("types-status", "已删除，点「保存本页设置」生效。", "ok");
+  }
+  /* 按后台类型表里配置的扩展名自动识别上传文件 */
+  function detectType(name) {
+    var ext = String(name).split(".").pop().toLowerCase(), list = CFG.docTypes || [];
+    for (var i = 0; i < list.length; i++) {
+      var exts = String(list[i].ext || "").toLowerCase().split(/[,;\s]+/).filter(Boolean)
+        .map(function (x) { return x.replace(/^\./, ""); });
+      if (exts.indexOf(ext) >= 0) return list[i].id;
+    }
+    return "";
+  }
+
+  /* ---------- HTML 模块：上传即生成可访问子页与入口 ---------- */
+  function htmlModules() {
+    var out = [];
+    (CFG.modules || []).forEach(function (m, i) { if (m && m.kind === "html") out.push({ m: m, i: i }); });
+    return out;
+  }
+  function renderHtml() {
+    var box = $("html-modules-box");
+    if (!box) return;
+    var list = htmlModules();
+    if (!list.length) {
+      box.innerHTML = '<div class="html-empty">还没有上传 HTML 模块。上传后会自动出现在这里，并在首页生成入口卡片。</div>';
+      return;
+    }
+    box.innerHTML = '<div class="html-list">' + list.map(function (o) {
+      var m = o.m;
+      return '<div class="html-item">' +
+        '<div><input class="h-name" type="text" data-bind="modules.' + o.i + '.name" value="' + esc(m.name) + '" aria-label="模块名称"></div>' +
+        '<div><div class="h-path">' + esc(m.entry || "") + '</div>' +
+        '<div class="h-path">' + esc(SITE_URL + (m.entry || "")) + '</div></div>' +
+        '<div class="h-ops">' +
+        '<button class="mini-btn" data-act="html-open" data-i="' + o.i + '">打开</button>' +
+        '<button class="mini-btn danger" data-act="html-del" data-i="' + o.i + '">删除</button>' +
+        '</div></div>';
+    }).join("") + '</div>';
+  }
+  async function uploadHtmlModules(files) {
+    if (!files || !files.length) return;
+    if (!TOKEN) { toast("请先登录。"); return; }
+    status("html-status", "正在上传并挂载 " + files.length + " 个 HTML 文件…");
+    var errs = [], added = 0;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (!/\.html?$/i.test(f.name)) { errs.push(f.name + "（仅支持 .html / .htm）"); continue; }
+      var base = f.name.replace(/\.html?$/i, "");
+      var slug = base.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 36) || "page";
+      slug += "-" + Date.now().toString(36) + "-" + i;
+      var path = "modules/" + slug + ".html";
+      var text = "";
+      try { text = await fileToText(f); } catch (e) { errs.push(f.name + "（读取失败）"); continue; }
+      var tm = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(text), title = "";
+      if (tm) title = tm[1].replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim().slice(0, 60);
+      var r = await putFile(REPO_MAIN, path, text, "后台挂载 HTML 模块 " + f.name);
+      if (!r.ok) { errs.push(f.name + "（" + r.message + "）"); continue; }
+      CFG.modules = CFG.modules || [];
+      var item = {
+        id: "html-" + slug, name: title || base, status: "ready", entry: path,
+        note: "HTML 子网页 · 上传自动生成入口", kind: "html", file: path,
+        date: new Date().toISOString().slice(0, 10)
+      };
+      var exist = -1;
+      for (var k = 0; k < CFG.modules.length; k++) {
+        if (CFG.modules[k] && CFG.modules[k].file === path) exist = k;
+      }
+      if (exist >= 0) CFG.modules[exist] = item; else CFG.modules.push(item);
+      added++;
+    }
+    renderModules(); renderHtml(); renderOverview();
+    if (!added) { status("html-status", "挂载失败：" + errs.join("；"), "err"); return; }
+    /* 无需手动配置：上传成功后立刻把入口写进配置库 */
+    var saved = await publish();
+    var tail = errs.length ? "；部分失败：" + errs.join("；") : "";
+    status("html-status", saved
+      ? "已挂载 " + added + " 个子网页并生成首页入口" + tail + "。"
+      : "文件已上传，但配置保存失败；请点「保存本页设置」重试" + tail + "。",
+      saved && !errs.length ? "ok" : "err");
+  }
+  async function deleteHtmlModule(i) {
+    var m = (CFG.modules || [])[i];
+    if (!m) return;
+    if (!confirm("确定删除子网页「" + m.name + "」？仓库文件与首页入口都会移除。")) return;
+    var r = m.file ? await deleteFile(REPO_MAIN, m.file, "后台删除 HTML 模块 " + m.name) : { ok: true };
+    CFG.modules.splice(i, 1);
+    renderModules(); renderHtml(); renderOverview();
+    var saved = await publish();
+    status("html-status", saved
+      ? (r.ok ? "已删除子网页与入口。" : "入口已删除；仓库文件删除失败：" + r.message)
+      : "入口已移除，但配置保存失败，请点「保存本页设置」重试。",
+      saved && r.ok ? "ok" : "err");
+  }
+
   function renderAll() {
     applyThemeToRoot();
     renderOverview(); renderPower(); renderText(); renderTheme();
-    renderIcon(); renderDocs(); renderModules(); renderTools(); renderPreload();
+    renderIcon(); renderDocs(); renderTypes(); renderModules(); renderHtml(); renderTools(); renderPreload();
     updateDirty();
   }
 
   /* ---------- 表单委托 ---------- */
-  function onField(e) {
-    var t = e.target;
-    if (!t || !t.getAttribute) return;
+  /* 单个控件 -> CFG。quiet=true 时只写数据、不改动其它控件，
+     供保存前统一收集使用，避免重绘把用户正在输入的内容冲掉。 */
+  function applyControl(t, quiet) {
+    if (!CFG || !t || !t.getAttribute) return false;
     var bind = t.getAttribute("data-bind");
     var hexFor = t.getAttribute("data-color-hex");
-    if (!bind && !hexFor) return;
+    if (!bind && !hexFor) return false;
 
     if (t.type === "color" && bind) {
       var wrap = t.parentNode, hexInput = wrap ? wrap.querySelector('input[type="text"]') : null;
-      if (hexInput) hexInput.value = t.value;
+      if (hexInput && !quiet) hexInput.value = t.value;
       setPath(CFG, bind, t.value);
     } else if (hexFor) {
       var val = String(t.value).trim();
@@ -562,23 +801,39 @@
         setPath(CFG, hexFor, "");
       } else if (/^#[0-9a-fA-F]{6}$/.test(val)) {
         var ci = t.parentNode ? t.parentNode.querySelector('input[type="color"]') : null;
-        if (ci) ci.value = val;
+        if (ci && !quiet) ci.value = val;
         setPath(CFG, hexFor, val);
-      } else { return; }
+      } else { return false; }
     } else {
       var v = (t.type === "checkbox") ? t.checked : t.value;
       if (t.getAttribute("data-neg")) v = !v;
       if (t.type === "number") v = Number(v);
       setPath(CFG, bind, v);
     }
-
+    return true;
+  }
+  function onField(e) {
+    if (!CFG) return;
+    if (!applyControl(e.target, false)) return;
+    var t = e.target, bind = t.getAttribute("data-bind");
     if (bind === "enabled") updateEnabledLabel();
     if (bind === "preload.mode") renderPreload();
     if (bind && bind.indexOf("theme.") === 0) applyThemeToRoot();
     if (bind && bind.indexOf("icon.") === 0) applyIconPreview();
-    if (hexFor) { applyThemeToRoot(); applyIconPreview(); }
+    if (t.getAttribute("data-color-hex")) { applyThemeToRoot(); applyIconPreview(); }
     renderOverview();
     touch();
+  }
+  /* 保存前把页面上所有绑定控件重新收一遍，确保写入的是数据层而不是表层 */
+  function collectAll() {
+    if (!CFG) return;
+    var nodes = document.querySelectorAll("[data-bind], [data-color-hex]");
+    for (var i = 0; i < nodes.length; i++) applyControl(nodes[i], true);
+    var map = { "mnt-title": "title", "mnt-note": "note", "mnt-contact": "contact" };
+    Object.keys(map).forEach(function (id) {
+      var n = $(id); if (n && n.value != null) CFG.maintenance[map[id]] = n.value;
+    });
+    var en = $("cfg-enabled"); if (en) CFG.enabled = en.checked;
   }
 
   /* ---------- 动作 ---------- */
@@ -618,7 +873,7 @@
   async function uploadDocFiles(files, targetIndex) {
     if (!files.length) return;
     status("docs-status", "正在上传 " + files.length + " 个文件…");
-    var errs = [];
+    var errs = [], unknown = [];
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
       var path = "files/" + f.name.replace(/[^\w.\-]/g, "_");
@@ -626,11 +881,15 @@
       if (!r.ok) errs.push(f.name + "（" + r.message + "）");
       else if (targetIndex >= 0 && i === 0) {
         CFG.docs[targetIndex].file = path;
-        CFG.docs[targetIndex].type = /\.(png|jpe?g|gif|webp|svg)$/i.test(f.name) ? "image" : "pdf";
+        var dt = detectType(f.name);
+        if (dt) CFG.docs[targetIndex].type = dt;
+        else unknown.push(f.name);
       }
     }
-    if (targetIndex >= 0) { renderDocs(); touch(); }
-    status("docs-status", errs.length ? "部分失败：" + errs.join("；") : "上传完成：" + files.length + " 个文件。", errs.length ? "err" : "ok");
+    if (targetIndex >= 0) { renderDocs(); renderTypes(); touch(); }
+    var tail = unknown.length ? "；未识别类型（请在类型下拉中手动选择）：" + unknown.join("、") : "";
+    status("docs-status", errs.length ? "部分失败：" + errs.join("；") : "上传完成：" + files.length + " 个文件。" + tail,
+      errs.length ? "err" : "ok");
   }
 
   function safeUrl(u) {
@@ -749,8 +1008,8 @@
 
   var ACTIONS = {
     "btn-publish": publish,
-    "btn-discard": function () { loadConfig(true); toast("已放弃未发布的修改。"); },
-    "btn-reload": function () { loadConfig(); },
+    "btn-discard": function () { localStorage.removeItem(DRAFT_KEY); loadConfig(true); toast("已放弃未发布的修改。"); },
+    "btn-reload": function () { localStorage.removeItem(DRAFT_KEY); loadConfig(); },
     "btn-check-pages": checkPages,
     "btn-preview-mnt": function () {
       var box = $("mnt-preview");
@@ -766,6 +1025,8 @@
     "btn-upload-icon": uploadIcon,
     "btn-add-doc": newDoc,
     "btn-add-module": newModule,
+    "btn-add-type": newDocType,
+    "btn-upload-html": function () { $("html-file-input").click(); },
     "btn-upload-doc": function () { $("doc-file-input").click(); },
     "btn-open-site": function () { window.open(SITE_URL, "_blank", "noopener"); },
     "btn-force-refresh": function () { window.open(SITE_URL + "?t=" + Date.now(), "_blank", "noopener"); },
@@ -786,6 +1047,8 @@
       document.querySelectorAll(".pane").forEach(function (s) { s.hidden = s.getAttribute("data-pane") !== p; });
       return;
     }
+    var saveBtn = e.target.closest && e.target.closest("[data-save]");
+    if (saveBtn) { publish(); return; }
     var seg = e.target.closest && e.target.closest("#icon-mode button");
     if (seg) {
       CFG.icon.mode = seg.getAttribute("data-mode");
@@ -804,11 +1067,18 @@
         var t1 = CFG.docs[i + 1]; CFG.docs[i + 1] = CFG.docs[i]; CFG.docs[i] = t1;
         renderDocs(); touch();
       } else if (a === "doc-del") {
-        CFG.docs.splice(i, 1); renderDocs(); renderOverview(); touch();
+        CFG.docs.splice(i, 1); renderDocs(); renderTypes(); renderOverview(); touch();
       } else if (a === "doc-replace") {
         replaceIndex = i; $("doc-file-input").click();
       } else if (a === "mod-del") {
-        CFG.modules.splice(i, 1); renderModules(); renderOverview(); touch();
+        CFG.modules.splice(i, 1); renderModules(); renderHtml(); renderOverview(); touch();
+      } else if (a === "type-del") {
+        deleteDocType(i);
+      } else if (a === "html-open") {
+        var hm = (CFG.modules || [])[i];
+        if (hm && hm.entry) window.open(SITE_URL + hm.entry, "_blank", "noopener");
+      } else if (a === "html-del") {
+        deleteHtmlModule(i);
       }
       return;
     }
@@ -843,6 +1113,11 @@
       CFG.enabled = this.checked; updateEnabledLabel(); renderOverview(); touch();
     });
 
+    $("html-file-input").addEventListener("change", function () {
+      var files = Array.prototype.slice.call(this.files || []);
+      uploadHtmlModules(files);   /* 选完即上传，无需再点任何配置按钮 */
+      this.value = "";
+    });
     $("doc-file-input").addEventListener("change", function () {
       var files = Array.prototype.slice.call(this.files || []);
       uploadDocFiles(files, replaceIndex);
