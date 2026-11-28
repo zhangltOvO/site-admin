@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "enabled": true,
+
+  "site": {
+    "title": "郑州上街中铝产业园绿色改造方案",
+    "subtitle": "2026 年全国青少年科学研究探究建模能力大赛 · 项目资料站",
+    "brand": "中铝产业园绿色改造 · 项目资料站",
+    "team": "互通首创",
+    "members": "靳桐（总体梳理与完善报告）｜李武燊（实地调研与日志整理）｜张乐天（项目思路与方案组织）",
+    "school": "郑州市第二高级中学 · 高中组 · 科学与工程创新实践",
+    "foot_domain": "hrgc.cc.cd",
+    "foot_note": ""
+  },
+
+  "labels": {
+    "title_suffix": " · 项目资料站",
+    "nav_docs": "文档资料",
+    "nav_modules": "计算工具",
+    "sec_docs": "文档资料",
+    "sec_docs_hint": "点击卡片查看文件内容",
+    "sec_modules": "工具模块",
+    "sec_modules_hint": "预留扩展入口",
+    "meta_team": "团队：",
+    "card_updated": "更新 ",
+    "card_view": "查看 →",
+    "badge_ready": "已上线",
+    "badge_pending": "开发中 · 预留入口",
+    "module_open": "打开工具",
+    "foot_team_suffix": " 项目组",
+    "doc_pdf": "PDF 文档",
+    "doc_image": "图片",
+    "viewer_brand": "← 项目资料站",
+    "viewer_back": "← 返回主界面",
+    "viewer_open_pdf": "在新标签页打开 PDF",
+    "viewer_not_found": "未找到对应文档",
+    "viewer_not_found_desc": "请从主界面选择要查看的文件。",
+    "viewer_date": "更新日期 ",
+    "viewer_file": "文件 ",
+    "loading": "正在加载…",
+    "config_error": "配置读取失败，已显示默认设置。"
+  },
+
+  "theme": {
+    "accent": "#0a6640",
+    "accent_text": "#ffffff",
+    "bg": "#f5f5f7",
+    "surface": "#ffffff",
+    "text": "#1d1d1f",
+    "text2": "#6e6e73",
+    "text3": "#aeaeb2",
+    "line": "#e2e2e7",
+    "radius_page": 20,
+    "radius_card": 16,
+    "radius_ctrl": 10,
+    "radius_chip": 6
+  },
+
+  "icon": {
+    "mode": "text",
+    "text": "铝",
+    "color": "",
+    "url": ""
+  },
+
+  "maintenance": {
+    "title": "站点暂时关闭",
+    "note": "页面正在维护，请稍后再访问。",
+    "contact": ""
+  },
+
+  "docs": [
+    {
+      "id": "shenbao",
+      "title": "大赛申报书",
+      "file": "files/shenbao.pdf",
+      "type": "pdf",
+      "date": "2026-11-06",
+      "desc": "2026 年全国青少年科学研究探究建模能力大赛申报书",
+      "summary": "项目基本信息、研究背景与选题依据、研究方案与预期成果的正式申报材料。"
+    },
+    {
+      "id": "report",
+      "title": "研究报告",
+      "file": "files/report.pdf",
+      "type": "pdf",
+      "date": "2026-11-06",
+      "desc": "郑州上街中铝产业园绿色改造方案 · 研究报告",
+      "summary": "围绕废水梯级利用与集中回用、熔炼余热回收与园区热网、铝灰及固废集中资源化三大循环系统，构建产业循环共生链，并给出投资与回收期测算。"
+    },
+    {
+      "id": "log",
+      "title": "科学探究日志",
+      "file": "files/log.pdf",
+      "type": "pdf",
+      "date": "2026-11-06",
+      "desc": "郑州上街中铝产业园绿色改造方案 · 科学探究日志",
+      "summary": "记录实地调研、访谈、建模与方案迭代全过程的探究日志。"
+    },
+    {
+      "id": "zhanban",
+      "title": "项目展板",
+      "file": "files/zhanban.jpg",
+      "type": "image",
+      "date": "2026-11-06",
+      "desc": "项目展板（一图速览）",
+      "summary": "核心创新点、三大循环系统流程、园区循环共生链与预期指标总览。"
+    }
+  ],
+
+  "modules": [
+    {
+      "id": "calc",
+      "name": "项目数据计算工具",
+      "status": "pending",
+      "entry": "",
+      "note": "预留模块：用于后续接入项目数据计算工具。接入后此卡片将自动变为可点击入口。"
+    }
+  ]
+}
