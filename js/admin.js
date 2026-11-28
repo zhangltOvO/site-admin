@@ -1,0 +1,836 @@
+/* ============================================================
+   站点后台（独立子域名）
+   - 密码校验：PBKDF2-SHA256 比对 auth.json 中的哈希
+   - 令牌保护：GitHub 访问令牌用密码派生密钥 AES-GCM 加密后只存本机
+   - 全部配置写入主站仓库的 config.json；图标/文档文件写入 files/
+   - 纯静态站点：密码锁的是界面，真实写权限来自令牌
+   ============================================================ */
+(function () {
+  "use strict";
+
+  var API = "https://api.github.com";
+  var OWNER = "zhangltOvO";
+  var REPO_MAIN = "site-hrgc";
+  var REPO_ADMIN = "site-admin";
+  var REPOS_REDIRECT = ["site-hurong", "site-cogreen"];
+  var BRANCH = "main";
+  var SEALED_KEY = "hrgc_admin_sealed_v1";
+  var REDIRECT_KEY = "hrgc_redirect_target";
+  var SITE_URL = "https://hrgc.cc.cd/";
+
+  /* 与主站 config.json 完全一致的默认配置，用于「恢复默认」 */
+  var DEFAULT = {
+    version: 1, enabled: true,
+    site: {
+      title: "郑州上街中铝产业园绿色改造方案",
+      subtitle: "2026 年全国青少年科学研究探究建模能力大赛 · 项目资料站",
+      brand: "中铝产业园绿色改造 · 项目资料站",
+      team: "互通首创",
+      members: "靳桐（总体梳理与完善报告）｜李武燊（实地调研与日志整理）｜张乐天（项目思路与方案组织）",
+      school: "郑州市第二高级中学 · 高中组 · 科学与工程创新实践",
+      foot_domain: "hrgc.cc.cd", foot_note: ""
+    },
+    labels: {
+      title_suffix: " · 项目资料站", nav_docs: "文档资料", nav_modules: "计算工具",
+      sec_docs: "文档资料", sec_docs_hint: "点击卡片查看文件内容",
+      sec_modules: "工具模块", sec_modules_hint: "预留扩展入口",
+      meta_team: "团队：", card_updated: "更新 ", card_view: "查看 →",
+      badge_ready: "已上线", badge_pending: "开发中 · 预留入口", module_open: "打开工具",
+      foot_team_suffix: " 项目组", doc_pdf: "PDF 文档", doc_image: "图片",
+      viewer_brand: "← 项目资料站", viewer_back: "← 返回主界面",
+      viewer_open_pdf: "在新标签页打开 PDF", viewer_not_found: "未找到对应文档",
+      viewer_not_found_desc: "请从主界面选择要查看的文件。",
+      viewer_date: "更新日期 ", viewer_file: "文件 ",
+      loading: "正在加载…", config_error: "配置读取失败，已显示默认设置。"
+    },
+    theme: {
+      accent: "#0a6640", accent_text: "#ffffff",
+      bg: "#f5f5f7", surface: "#ffffff",
+      text: "#1d1d1f", text2: "#6e6e73", text3: "#aeaeb2", line: "#e2e2e7",
+      radius_page: 20, radius_card: 16, radius_ctrl: 10, radius_chip: 6
+    },
+    icon: { mode: "text", text: "铝", color: "", url: "" },
+    maintenance: { title: "站点暂时关闭", note: "页面正在维护，请稍后再访问。", contact: "" },
+    docs: [
+      { id: "shenbao", title: "大赛申报书", file: "files/shenbao.pdf", type: "pdf", date: "2026-11-06", desc: "2026 年全国青少年科学研究探究建模能力大赛申报书", summary: "项目基本信息、研究背景与选题依据、研究方案与预期成果的正式申报材料。" },
+      { id: "report", title: "研究报告", file: "files/report.pdf", type: "pdf", date: "2026-11-06", desc: "郑州上街中铝产业园绿色改造方案 · 研究报告", summary: "围绕废水梯级利用与集中回用、熔炼余热回收与园区热网、铝灰及固废集中资源化三大循环系统，构建产业循环共生链，并给出投资与回收期测算。" },
+      { id: "log", title: "科学探究日志", file: "files/log.pdf", type: "pdf", date: "2026-11-06", desc: "郑州上街中铝产业园绿色改造方案 · 科学探究日志", summary: "记录实地调研、访谈、建模与方案迭代全过程的探究日志。" },
+      { id: "zhanban", title: "项目展板", file: "files/zhanban.jpg", type: "image", date: "2026-11-06", desc: "项目展板（一图速览）", summary: "核心创新点、三大循环系统流程、园区循环共生链与预期指标总览。" }
+    ],
+    modules: [
+      { id: "calc", name: "项目数据计算工具", status: "pending", entry: "", note: "预留模块：用于后续接入项目数据计算工具。接入后此卡片将自动变为可点击入口。" }
+    ]
+  };
+
+  var CFG = null, SAVED = "", TOKEN = "", PASSWORD = "", AUTH = null;
+  var replaceIndex = -1;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function status(id, msg, cls) {
+    var n = $(id); if (!n) return;
+    n.textContent = msg; n.className = "status" + (cls ? " " + cls : "");
+  }
+  var toastTimer = null;
+  function toast(msg) {
+    var n = $("toast"); if (!n) return;
+    n.textContent = msg; n.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { n.hidden = true; }, 3600);
+  }
+
+  /* ---------- 路径读写 ---------- */
+  function getPath(o, p) {
+    var parts = p.split("."), cur = o;
+    for (var i = 0; i < parts.length; i++) {
+      if (cur == null) return undefined;
+      cur = cur[parts[i]];
+    }
+    return cur;
+  }
+  function setPath(o, p, v) {
+    var parts = p.split("."), cur = o;
+    for (var i = 0; i < parts.length - 1; i++) {
+      var k = parts[i];
+      if (cur[k] == null) cur[k] = /^\d+$/.test(parts[i + 1]) ? [] : {};
+      cur = cur[k];
+    }
+    cur[parts[parts.length - 1]] = v;
+  }
+  function normalize(j) {
+    var c = clone(DEFAULT);
+    if (!j || typeof j !== "object") return c;
+    if (j.enabled !== undefined) c.enabled = j.enabled;
+    if (j.version !== undefined) c.version = j.version;
+    ["site", "labels", "theme", "icon", "maintenance"].forEach(function (k) {
+      if (j[k] && typeof j[k] === "object") {
+        Object.keys(j[k]).forEach(function (kk) { c[k][kk] = j[k][kk]; });
+      }
+    });
+    if (Array.isArray(j.docs)) c.docs = j.docs;
+    if (Array.isArray(j.modules)) c.modules = j.modules;
+    return c;
+  }
+
+  /* ---------- 编解码 ---------- */
+  function bytesHex(b) {
+    return Array.prototype.map.call(b, function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+  }
+  function hexBytes(h) {
+    var out = new Uint8Array(h.length / 2);
+    for (var i = 0; i < out.length; i++) out[i] = parseInt(h.substr(i * 2, 2), 16);
+    return out;
+  }
+  function randomHex(n) {
+    var b = crypto.getRandomValues(new Uint8Array(n));
+    return bytesHex(b);
+  }
+  function b64FromText(s) {
+    var bytes = new TextEncoder().encode(s), bin = "";
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+  function textFromB64(b64) {
+    var bin = atob(String(b64).replace(/\s/g, ""));
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  /* ---------- 密码与令牌 ---------- */
+  async function derive(pw, saltHex, iterations) {
+    var key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+    var bits = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", salt: hexBytes(saltHex), iterations: iterations, hash: "SHA-256" }, key, 256);
+    return bytesHex(new Uint8Array(bits));
+  }
+  async function verifyPassword(pw) {
+    if (!AUTH) return false;
+    var h = await derive(pw, AUTH.salt, AUTH.iterations);
+    return h === AUTH.hash;
+  }
+  async function sealToken(pw, token) {
+    var salt = randomHex(16), it = 60000;
+    var keymat = hexBytes(await derive(pw, salt, it));
+    var key = await crypto.subtle.importKey("raw", keymat, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, new TextEncoder().encode(token));
+    localStorage.setItem(SEALED_KEY, JSON.stringify({
+      salt: salt, iterations: it, iv: bytesHex(iv), ct: bytesHex(new Uint8Array(ct))
+    }));
+  }
+  async function unsealToken(pw) {
+    var raw = localStorage.getItem(SEALED_KEY);
+    if (!raw) return "";
+    try {
+      var o = JSON.parse(raw);
+      var keymat = hexBytes(await derive(pw, o.salt, o.iterations));
+      var key = await crypto.subtle.importKey("raw", keymat, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+      var plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: hexBytes(o.iv) }, key, hexBytes(o.ct));
+      return new TextDecoder().decode(plain);
+    } catch (e) { return ""; }
+  }
+  function authHeaders(extra) {
+    return Object.assign({
+      "Accept": "application/vnd.github+json",
+      "Authorization": "Bearer " + TOKEN,
+      "User-Agent": "hrgc-admin"
+    }, extra || {});
+  }
+  function encPath(p) { return p.split("/").map(encodeURIComponent).join("/"); }
+  async function ghUser() {
+    return fetch(API + "/user", { headers: authHeaders() });
+  }
+  async function ghGet(repo, path) {
+    return fetch(API + "/repos/" + OWNER + "/" + repo + path, { headers: authHeaders() });
+  }
+  async function readFile(repo, path) {
+    var r = await ghGet(repo, "/contents/" + encPath(path) + "?ref=" + BRANCH);
+    if (!r.ok) return null;
+    var j = await r.json();
+    return { sha: j.sha, text: j.content ? textFromB64(j.content) : "" };
+  }
+  async function putFile(repo, path, content, message) {
+    /* content 为字符串时按 UTF-8 文本编码；传 {b64:"…"} 时视为已编码的二进制 */
+    var b64 = (content && typeof content === "object" && content.b64)
+      ? content.b64 : b64FromText(String(content));
+    var old = await readFile(repo, path);
+    var body = { message: message || ("后台更新 " + path), content: b64, branch: BRANCH };
+    if (old && old.sha) body.sha = old.sha;
+    var r = await fetch(API + "/repos/" + OWNER + "/" + repo + "/contents/" + encPath(path), {
+      method: "PUT",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(body)
+    });
+    if (r.ok) return { ok: true };
+    var j = {}; try { j = await r.json(); } catch (e) {}
+    return { ok: false, status: r.status, message: j.message || r.status };
+  }
+  function fileToB64(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result).split(",")[1]); };
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+  }
+
+  /* ---------- 登录 ---------- */
+  async function login() {
+    var pw = $("login-pw").value;
+    if (!pw) { status("login-status", "请输入管理密码。", "err"); return; }
+    status("login-status", "正在验证…");
+    var ok = false;
+    try { ok = await verifyPassword(pw); } catch (e) { ok = false; }
+    if (!ok) { status("login-status", "密码不正确。", "err"); return; }
+
+    var sealed = localStorage.getItem(SEALED_KEY);
+    var tk = "";
+    if (sealed) {
+      tk = await unsealToken(pw);
+      if (!tk) {
+        $("token-field").hidden = false;
+        status("login-status", "本机凭据无法解密，请重新填写 GitHub 访问令牌。", "err");
+        return;
+      }
+    } else {
+      tk = $("login-token").value.trim();
+      if (!tk) { $("token-field").hidden = false; status("login-status", "首次进入需要填写 GitHub 访问令牌。", "err"); return; }
+    }
+
+    PASSWORD = pw; TOKEN = tk;
+    var r;
+    try { r = await ghUser(); } catch (e) {
+      status("login-status", "网络错误：" + e.message, "err"); return;
+    }
+    if (!r.ok) {
+      localStorage.removeItem(SEALED_KEY);
+      $("token-field").hidden = false;
+      status("login-status", "令牌无效或已过期（HTTP " + r.status + "），请重新填写。", "err");
+      return;
+    }
+    if (!sealed) await sealToken(pw, tk);
+    var u = await r.json();
+    status("login-status", "验证成功：" + u.login, "ok");
+    $("login-view").hidden = true;
+    $("app-view").hidden = false;
+    await loadConfig();
+  }
+
+  function logout() {
+    TOKEN = ""; PASSWORD = "";
+    $("app-view").hidden = true;
+    $("login-view").hidden = false;
+    $("login-pw").value = "";
+    $("token-field").hidden = !!localStorage.getItem(SEALED_KEY);
+    status("login-status", "已退出。", "ok");
+  }
+
+  /* ---------- 配置读取 / 发布 ---------- */
+  async function loadConfig(quiet) {
+    var j = null;
+    try {
+      var f = await readFile(REPO_MAIN, "config.json");
+      if (f && f.text) j = JSON.parse(f.text);
+      else throw new Error("empty");
+    } catch (e) {
+      try {
+        var r = await fetch("config.json?t=" + Date.now(), { cache: "no-store" });
+        if (r.ok) j = await r.json();
+      } catch (e2) {}
+    }
+    CFG = normalize(j);
+    SAVED = JSON.stringify(CFG);
+    renderAll();
+    loadCommits();
+    if (!quiet) toast(j ? "已读取线上配置。" : "线上配置读取失败，已载入本地默认配置。");
+  }
+
+  async function publish() {
+    if (!TOKEN) { toast("请先登录。"); return; }
+    var text = JSON.stringify(CFG, null, 2) + "\n";
+    var r = await putFile(REPO_MAIN, "config.json", text, "后台发布站点配置（" + new Date().toISOString().slice(0, 10) + "）");
+    if (!r.ok) { toast("发布失败：" + r.message); return; }
+    SAVED = JSON.stringify(CFG);
+    updateDirty();
+    toast("已发布，GitHub Pages 通常 1–2 分钟内生效。");
+  }
+
+  function touch() { updateDirty(); }
+  function updateDirty() {
+    var dirty = CFG && JSON.stringify(CFG) !== SAVED;
+    $("dirty-bar").hidden = !dirty;
+  }
+
+  /* ---------- 主题与图标预览（与主站一致） ---------- */
+  function parseHex(h) {
+    h = String(h || "").trim().replace(/^#/, "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function mix(a, b, w) {
+    var x = parseHex(a), y = parseHex(b);
+    if (!x || !y) return a;
+    return "#" + x.map(function (v, i) {
+      return ("0" + Math.round(v * (1 - w) + y[i] * w).toString(16)).slice(-2);
+    }).join("");
+  }
+  function applyThemeToRoot() {
+    var t = CFG.theme, r = document.documentElement.style;
+    r.setProperty("--accent", t.accent);
+    r.setProperty("--accent-text", t.accent_text);
+    r.setProperty("--accent-weak", mix(t.accent, t.surface || "#ffffff", 0.90));
+    r.setProperty("--bg", t.bg); r.setProperty("--surface", t.surface);
+    r.setProperty("--text", t.text); r.setProperty("--text-2", t.text2);
+    r.setProperty("--text-3", t.text3); r.setProperty("--line", t.line);
+    r.setProperty("--r-page", t.radius_page + "px");
+    r.setProperty("--r-card", t.radius_card + "px");
+    r.setProperty("--r-ctrl", t.radius_ctrl + "px");
+    r.setProperty("--r-chip", t.radius_chip + "px");
+  }
+  function iconHref() {
+    var ic = CFG.icon || {};
+    if (ic.mode === "file" && ic.url) return ic.url;
+    var ch = String(ic.text || "铝").slice(0, 2);
+    var color = ic.color || (CFG.theme && CFG.theme.accent) || "#0a6640";
+    var fs = ch.length > 1 ? 34 : 52;
+    var svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>" +
+      "<rect width='100' height='100' rx='22' fill='" + esc(color) + "'/>" +
+      "<text x='50' y='68' font-size='" + fs + "' text-anchor='middle' fill='#ffffff' " +
+      "font-family='sans-serif'>" + esc(ch) + "</text></svg>";
+    return "data:image/svg+xml," + encodeURIComponent(svg);
+  }
+  function applyIconPreview() {
+    var href = iconHref();
+    var img = $("icon-img"); if (img) img.src = href;
+    var code = $("icon-code"); if (code) code.textContent = (CFG.icon.mode === "file" && CFG.icon.url) ? CFG.icon.url : "自动生成 SVG 图标";
+    var link = document.querySelector('link[rel="icon"]');
+    if (link) link.href = href;
+  }
+
+  /* ---------- 文字分组定义 ---------- */
+  var TEXT_GROUPS = [
+    { title: "站点信息", fields: [
+      ["site.title", "页面主标题"], ["site.subtitle", "副标题 / 顶部小字"],
+      ["site.brand", "顶栏品牌名"], ["site.team", "团队名"],
+      ["site.members", "成员分工", 1], ["site.school", "学校与组别", 1],
+      ["site.foot_domain", "页脚域名"], ["site.foot_note", "页脚补充说明（可留空）"]
+    ]},
+    { title: "导航与区块标题", fields: [
+      ["labels.nav_docs", "顶部导航 · 文档"], ["labels.nav_modules", "顶部导航 · 工具"],
+      ["labels.sec_docs", "文档区块标题"], ["labels.sec_docs_hint", "文档区块提示"],
+      ["labels.sec_modules", "工具区块标题"], ["labels.sec_modules_hint", "工具区块提示"],
+      ["labels.title_suffix", "浏览器标题后缀"],
+      ["labels.loading", "加载提示"], ["labels.config_error", "配置读取失败提示"]
+    ]},
+    { title: "卡片、按钮与徽章", fields: [
+      ["labels.meta_team", "团队标签前缀"], ["labels.card_updated", "更新日期前缀"],
+      ["labels.card_view", "卡片查看按钮"], ["labels.badge_ready", "模块「已上线」"],
+      ["labels.badge_pending", "模块「开发中」"], ["labels.module_open", "打开工具按钮"],
+      ["labels.doc_pdf", "PDF 类型标签"], ["labels.doc_image", "图片类型标签"]
+    ]},
+    { title: "页脚与查看页", fields: [
+      ["labels.foot_team_suffix", "页脚团队后缀"], ["labels.viewer_brand", "查看页返回顶栏文字"],
+      ["labels.viewer_back", "返回主界面按钮"], ["labels.viewer_open_pdf", "新标签打开 PDF 按钮"],
+      ["labels.viewer_not_found", "文档不存在标题"], ["labels.viewer_not_found_desc", "文档不存在说明"],
+      ["labels.viewer_date", "更新日期前缀"], ["labels.viewer_file", "文件名前缀"]
+    ]}
+  ];
+
+  function fieldHtml(path, name, long) {
+    var v = getPath(CFG, path);
+    var ctrl = long
+      ? '<textarea data-bind="' + path + '" rows="2">' + esc(v) + '</textarea>'
+      : '<input type="text" data-bind="' + path + '" value="' + esc(v) + '">';
+    return '<div class="field"><label>' + esc(name) + '</label>' + ctrl + '</div>';
+  }
+  function colorFieldHtml(label, path, allowEmpty) {
+    var v = getPath(CFG, path) || "";
+    return '<div class="field"><label>' + esc(label) + '</label><div class="color-input">' +
+      '<input type="color" data-bind="' + path + '" value="' + esc(/^#[0-9a-fA-F]{6}$/.test(v) ? v : "#0a6640") + '">' +
+      '<input type="text" data-color-hex="' + path + '" value="' + esc(v) + '"' +
+      (allowEmpty ? ' placeholder="留空跟随主色"' : '') + ' spellcheck="false"></div></div>';
+  }
+
+  /* ---------- 各面板渲染 ---------- */
+  function renderOverview() {
+    var on = CFG.enabled !== false;
+    var items = [
+      ["站点状态", on ? "已开启" : "已关闭", on ? "on" : "off"],
+      ["文档数量", String((CFG.docs || []).length), ""],
+      ["模块数量", String((CFG.modules || []).length), ""],
+      ["配置版本", "v" + (CFG.version || 1), ""],
+      ["主站域名", "hrgc.cc.cd", ""],
+      ["后台入口", "admin.hrgc.cc.cd", ""]
+    ];
+    $("stat-grid").innerHTML = items.map(function (o) {
+      return '<div class="stat"><div class="k">' + esc(o[0]) + '</div><div class="v ' + o[2] + '">' + esc(o[1]) + '</div></div>';
+    }).join("");
+  }
+
+  function renderPower() {
+    $("cfg-enabled").checked = CFG.enabled !== false;
+    updateEnabledLabel();
+    $("mnt-title").value = CFG.maintenance.title || "";
+    $("mnt-note").value = CFG.maintenance.note || "";
+    $("mnt-contact").value = CFG.maintenance.contact || "";
+  }
+  function updateEnabledLabel() {
+    $("enabled-label").textContent = (CFG.enabled !== false) ? "站点已开启" : "站点已关闭 · 访客将看到维护页";
+  }
+
+  function renderText() {
+    $("text-groups").innerHTML = TEXT_GROUPS.map(function (g) {
+      return '<div class="text-group"><h3>' + esc(g.title) + '</h3><div class="text-grid">' +
+        g.fields.map(function (f) { return fieldHtml(f[0], f[1], f[2]); }).join("") +
+        '</div></div>';
+    }).join("");
+  }
+
+  var PRESETS = ["#0a6640", "#1d4e89", "#7a3b2e", "#4a4a52", "#2f6f5e", "#8a5a1f", "#5b3a78", "#1f1f22"];
+  function renderTheme() {
+    var a = CFG.theme.accent, at = CFG.theme.accent_text;
+    $("c-accent").value = a; $("c-accent-hex").value = a;
+    $("c-accent-text").value = /^#[0-9a-fA-F]{6}$/.test(at) ? at : "#ffffff";
+    $("c-accent-text-hex").value = at;
+    $("preset-row").innerHTML = PRESETS.map(function (c) {
+      return '<span class="swatch' + (c.toLowerCase() === String(a).toLowerCase() ? " sel" : "") +
+        '" data-act="preset" data-color="' + c + '" style="background:' + c + '" title="' + c + '"></span>';
+    }).join("");
+    var adv = [
+      ["页面背景", "theme.bg"], ["卡片背景", "theme.surface"],
+      ["主文字", "theme.text"], ["次要文字", "theme.text2"],
+      ["辅助文字", "theme.text3"], ["分隔线", "theme.line"]
+    ];
+    $("color-grid").innerHTML = adv.map(function (o) { return colorFieldHtml(o[0], o[1], false); }).join("");
+    var radii = [
+      ["页面级圆角", "theme.radius_page"], ["卡片圆角", "theme.radius_card"],
+      ["控件圆角", "theme.radius_ctrl"], ["徽标圆角", "theme.radius_chip"]
+    ];
+    $("radius-grid").innerHTML = radii.map(function (o) {
+      return '<div class="field"><label>' + esc(o[0]) + '（px）</label>' +
+        '<input type="number" min="0" max="40" data-bind="' + o[1] + '" value="' + esc(getPath(CFG, o[1])) + '"></div>';
+    }).join("");
+  }
+
+  function renderIcon() {
+    document.querySelectorAll("#icon-mode button").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-mode") === CFG.icon.mode);
+    });
+    $("icon-text-box").hidden = CFG.icon.mode !== "text";
+    $("icon-file-box").hidden = CFG.icon.mode !== "file";
+    $("icon-text").value = CFG.icon.text || "";
+    $("icon-color").value = /^#[0-9a-fA-F]{6}$/.test(CFG.icon.color || "") ? CFG.icon.color : (CFG.theme.accent || "#0a6640");
+    $("icon-color-hex").value = CFG.icon.color || "";
+    applyIconPreview();
+  }
+
+  function docRow(d, i) {
+    var tn = '<input type="text" data-bind="docs.' + i + '.title" value="' + esc(d.title) + '">';
+    var fn = '<input type="text" data-bind="docs.' + i + '.file" value="' + esc(d.file) + '">' +
+      '<span class="doc-id">ID: ' + esc(d.id) + '</span>';
+    var ty = '<select data-bind="docs.' + i + '.type">' +
+      '<option value="pdf"' + (d.type === "pdf" ? " selected" : "") + '>PDF</option>' +
+      '<option value="image"' + (d.type === "image" ? " selected" : "") + '>图片</option></select>';
+    var dt = '<input type="text" data-bind="docs.' + i + '.date" value="' + esc(d.date) + '">';
+    var ds = '<input type="text" data-bind="docs.' + i + '.desc" value="' + esc(d.desc) + '">';
+    var sm = '<textarea data-bind="docs.' + i + '.summary" rows="2">' + esc(d.summary) + '</textarea>';
+    var show = '<input type="checkbox" data-bind="docs.' + i + '.hidden" data-neg="1"' + (d.hidden ? "" : " checked") + '> 显示';
+    var ops = '<button class="mini-btn" data-act="doc-up" data-i="' + i + '">上移</button>' +
+      '<button class="mini-btn" data-act="doc-down" data-i="' + i + '">下移</button>' +
+      '<button class="mini-btn" data-act="doc-replace" data-i="' + i + '">替换文件</button>' +
+      '<button class="mini-btn danger" data-act="doc-del" data-i="' + i + '">删除</button>';
+    return "<tr><td>" + tn + "</td><td>" + fn + "</td><td>" + ty + "</td><td>" + dt +
+      "</td><td>" + ds + "</td><td>" + sm + "</td><td>" + show + "</td><td>" + ops + "</td></tr>";
+  }
+  function renderDocs() {
+    var head = "<tr><th>标题</th><th>文件路径</th><th>类型</th><th>日期</th><th>描述</th><th>摘要</th><th>显示</th><th>操作</th></tr>";
+    $("docs-table-box").innerHTML = '<table class="edit-table">' + head +
+      (CFG.docs || []).map(docRow).join("") + '</table>';
+  }
+
+  function moduleRow(m, i) {
+    return "<tr>" +
+      '<td><input type="text" data-bind="modules.' + i + '.name" value="' + esc(m.name) + '"></td>' +
+      '<td><select data-bind="modules.' + i + '.status">' +
+        '<option value="pending"' + (m.status === "pending" ? " selected" : "") + '>开发中</option>' +
+        '<option value="ready"' + (m.status === "ready" ? " selected" : "") + '>已上线</option></select></td>' +
+      '<td><input type="text" data-bind="modules.' + i + '.entry" value="' + esc(m.entry) + '" placeholder="https://…"></td>' +
+      '<td><textarea data-bind="modules.' + i + '.note" rows="2">' + esc(m.note) + '</textarea></td>' +
+      '<td><button class="mini-btn danger" data-act="mod-del" data-i="' + i + '">删除</button></td>' +
+      "</tr>";
+  }
+  function renderModules() {
+    var head = "<tr><th>名称</th><th>状态</th><th>入口链接</th><th>说明</th><th>操作</th></tr>";
+    $("modules-table-box").innerHTML = '<div class="table-scroll"><table class="edit-table">' + head +
+      (CFG.modules || []).map(moduleRow).join("") + '</table></div>';
+  }
+
+  function renderTools() {
+    $("redirect-target").value = localStorage.getItem(REDIRECT_KEY) || SITE_URL;
+  }
+
+  function renderAll() {
+    applyThemeToRoot();
+    renderOverview(); renderPower(); renderText(); renderTheme();
+    renderIcon(); renderDocs(); renderModules(); renderTools();
+    updateDirty();
+  }
+
+  /* ---------- 表单委托 ---------- */
+  function onField(e) {
+    var t = e.target;
+    if (!t || !t.getAttribute) return;
+    var bind = t.getAttribute("data-bind");
+    var hexFor = t.getAttribute("data-color-hex");
+    if (!bind && !hexFor) return;
+
+    if (t.type === "color" && bind) {
+      var wrap = t.parentNode, hexInput = wrap ? wrap.querySelector('input[type="text"]') : null;
+      if (hexInput) hexInput.value = t.value;
+      setPath(CFG, bind, t.value);
+    } else if (hexFor) {
+      var val = String(t.value).trim();
+      if (val === "" && hexFor === "icon.color") {
+        setPath(CFG, hexFor, "");
+      } else if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+        var ci = t.parentNode ? t.parentNode.querySelector('input[type="color"]') : null;
+        if (ci) ci.value = val;
+        setPath(CFG, hexFor, val);
+      } else { return; }
+    } else {
+      var v = (t.type === "checkbox") ? t.checked : t.value;
+      if (t.getAttribute("data-neg")) v = !v;
+      if (t.type === "number") v = Number(v);
+      setPath(CFG, bind, v);
+    }
+
+    if (bind === "enabled") updateEnabledLabel();
+    if (bind && bind.indexOf("theme.") === 0) applyThemeToRoot();
+    if (bind && bind.indexOf("icon.") === 0) applyIconPreview();
+    if (hexFor) { applyThemeToRoot(); applyIconPreview(); }
+    renderOverview();
+    touch();
+  }
+
+  /* ---------- 动作 ---------- */
+  async function uploadIcon() {
+    var f = $("icon-file").files[0];
+    if (!f) { status("icon-status", "请先选择图片。", "err"); return; }
+    var ext = (f.name.split(".").pop() || "png").toLowerCase();
+    if (["svg", "png", "ico", "jpg", "jpeg"].indexOf(ext) < 0) {
+      status("icon-status", "仅支持 SVG / PNG / ICO / JPG。", "err"); return;
+    }
+    status("icon-status", "正在上传…");
+    var b64 = await fileToB64(f);
+    var path = "files/favicon." + ext;
+    var r = await putFile(REPO_MAIN, path, { b64: b64 }, "后台更新网页图标");
+    if (!r.ok) { status("icon-status", "上传失败：" + r.message, "err"); return; }
+    CFG.icon.mode = "file";
+    CFG.icon.url = path + "?v=" + Date.now();
+    renderIcon(); touch();
+    status("icon-status", "图标已上传并应用，请点击「发布到站点」保存配置。", "ok");
+  }
+
+  function newDoc() {
+    var n = (CFG.docs || []).length + 1;
+    CFG.docs = CFG.docs || [];
+    CFG.docs.push({
+      id: "doc" + Date.now().toString(36), title: "新文档 " + n,
+      file: "files/new" + n + ".pdf", type: "pdf",
+      date: new Date().toISOString().slice(0, 10), desc: "", summary: ""
+    });
+    renderDocs(); renderOverview(); touch();
+  }
+  function newModule() {
+    CFG.modules = CFG.modules || [];
+    CFG.modules.push({ id: "m" + Date.now().toString(36), name: "新模块", status: "pending", entry: "", note: "" });
+    renderModules(); renderOverview(); touch();
+  }
+  async function uploadDocFiles(files, targetIndex) {
+    if (!files.length) return;
+    status("docs-status", "正在上传 " + files.length + " 个文件…");
+    var errs = [];
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      var path = "files/" + f.name.replace(/[^\w.\-]/g, "_");
+      var r = await putFile(REPO_MAIN, path, { b64: await fileToB64(f) }, "后台上传 " + f.name);
+      if (!r.ok) errs.push(f.name + "（" + r.message + "）");
+      else if (targetIndex >= 0 && i === 0) {
+        CFG.docs[targetIndex].file = path;
+        CFG.docs[targetIndex].type = /\.(png|jpe?g|gif|webp|svg)$/i.test(f.name) ? "image" : "pdf";
+      }
+    }
+    if (targetIndex >= 0) { renderDocs(); touch(); }
+    status("docs-status", errs.length ? "部分失败：" + errs.join("；") : "上传完成：" + files.length + " 个文件。", errs.length ? "err" : "ok");
+  }
+
+  function safeUrl(u) {
+    u = String(u || "").trim();
+    return /^https?:\/\/[^\s"'<>\\]+$/.test(u) ? u : null;
+  }
+  function redirectHtml(target) {
+    return '<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="UTF-8">\n' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n' +
+      '<meta http-equiv="refresh" content="0;url=' + esc(target) + '">\n' +
+      '<link rel="canonical" href="' + esc(target) + '">\n<title>正在跳转…</title>\n' +
+      '<style>body{font-family:"AlibabaPuHuiTi",-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;' +
+      'background:#f5f5f7;color:#1d1d1f;text-align:center;padding:90px 24px;line-height:1.8}' +
+      'a{color:#0a6640;text-decoration:none}a:hover{text-decoration:underline}' +
+      '.box{display:inline-block;background:#fff;border:1px solid #e2e2e7;border-radius:20px;padding:36px 40px}</style>\n' +
+      '</head>\n<body>\n<div class="box">\n<p>本站已迁移，正在跳转到主站…</p>\n' +
+      '<p><a href="' + esc(target) + '">如未自动跳转，请点击进入</a></p>\n</div>\n' +
+      '<script>location.replace("' + target + '");</script>\n</body>\n</html>\n';
+  }
+  async function saveRedirect() {
+    var target = safeUrl($("redirect-target").value);
+    if (!target) { status("redirect-status", "请填写合法的 http/https 地址。", "err"); return; }
+    var html = redirectHtml(target), errs = [];
+    for (var i = 0; i < REPOS_REDIRECT.length; i++) {
+      var repo = REPOS_REDIRECT[i];
+      for (var k = 0; k < 2; k++) {
+        var p = k === 0 ? "index.html" : "404.html";
+        var r = await putFile(repo, p, html, "后台更新跳转目标");
+        if (!r.ok) errs.push(repo + "/" + p);
+      }
+    }
+    localStorage.setItem(REDIRECT_KEY, target);
+    status("redirect-status", errs.length ? "部分失败：" + errs.join("、") : "两个跳转站已更新为 " + target, errs.length ? "err" : "ok");
+  }
+
+  function exportConfig() {
+    var blob = new Blob([JSON.stringify(CFG, null, 2)], { type: "application/json" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "hrgc-config-" + new Date().toISOString().slice(0, 10) + ".json";
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    status("tools-status", "配置已导出。", "ok");
+  }
+  function importConfig(file) {
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        CFG = normalize(JSON.parse(String(r.result)));
+        renderAll(); touch();
+        status("tools-status", "已导入配置，请点击「发布到站点」。", "ok");
+      } catch (e) { status("tools-status", "导入失败：不是合法的配置文件。", "err"); }
+    };
+    r.readAsText(file);
+  }
+  function resetConfig() {
+    if (!confirm("确定恢复默认配置？当前所有文字、颜色、文档清单修改都会丢失（发布前可放弃修改）。")) return;
+    CFG = clone(DEFAULT); renderAll(); touch();
+    status("tools-status", "已恢复默认配置，请点击「发布到站点」。", "ok");
+  }
+  function clearLocal() {
+    if (!confirm("确定清除本机保存的加密令牌？下次进入需要重新填写 GitHub 访问令牌。")) return;
+    localStorage.removeItem(SEALED_KEY);
+    status("tools-status", "已清除，请重新登录。", "ok");
+    setTimeout(logout, 800);
+  }
+  async function changePassword() {
+    var old = $("pw-old").value, nw = $("pw-new").value, nw2 = $("pw-new2").value;
+    if (!old || !nw) { status("pw-status", "请填写完整。", "err"); return; }
+    if (nw !== nw2) { status("pw-status", "两次输入的新密码不一致。", "err"); return; }
+    if (nw.length < 6) { status("pw-status", "新密码至少 6 位。", "err"); return; }
+    var ok = false;
+    try { ok = await verifyPassword(old); } catch (e) {}
+    if (!ok) { status("pw-status", "当前密码不正确。", "err"); return; }
+
+    var salt = randomHex(16), it = 120000;
+    var hash = await derive(nw, salt, it);
+    var obj = { salt: salt, iterations: it, hash: hash,
+      hint: "密码已由管理员修改，请妥善保管。" };
+    var r = await putFile(REPO_ADMIN, "auth.json", JSON.stringify(obj, null, 2) + "\n", "更新管理密码");
+    if (!r.ok) { status("pw-status", "写入失败：" + r.message, "err"); return; }
+    AUTH = obj;
+    PASSWORD = nw;
+    await sealToken(nw, TOKEN);
+    $("pw-old").value = ""; $("pw-new").value = ""; $("pw-new2").value = "";
+    status("pw-status", "密码已更新，本机凭据已用新密码重新加密。", "ok");
+  }
+
+  async function checkPages() {
+    status("overview-status", "正在查询站点状态…");
+    var lines = [];
+    var repos = [REPO_MAIN, "site-admin"].concat(REPOS_REDIRECT);
+    for (var i = 0; i < repos.length; i++) {
+      var repo = repos[i];
+      var r = await ghGet(repo, "/pages");
+      if (!r.ok) { lines.push(repo + "：查询失败（HTTP " + r.status + "）"); continue; }
+      var j = await r.json();
+      var cert = j.https_certificate && j.https_certificate.state ? j.https_certificate.state : "签发中/未申请";
+      lines.push(repo + "：构建=" + (j.status || "?") + "｜域名=" + (j.cname || "未绑定") +
+        "｜强制HTTPS=" + (j.https_enforced ? "开" : "关") + "｜证书=" + cert);
+    }
+    status("overview-status", lines.join("　｜　"), "ok");
+    toast("站点状态已更新。");
+  }
+  async function loadCommits() {
+    var r = await ghGet(REPO_MAIN, "/commits?per_page=5");
+    if (!r.ok) return;
+    var list = await r.json();
+    $("commits-box").innerHTML = "<h3 style='font-size:14px;margin:16px 0 6px'>最近发布记录</h3>" +
+      list.map(function (c) {
+        var msg = (c.commit && c.commit.message ? c.commit.message : "").split("\n")[0];
+        var d = (c.commit && c.commit.author && c.commit.author.date || "").slice(0, 16).replace("T", " ");
+        return '<div class="commit-line"><span class="t">' + esc(d) + '</span><span>' + esc(msg) + '</span></div>';
+      }).join("");
+  }
+
+  var ACTIONS = {
+    "btn-publish": publish,
+    "btn-discard": function () { loadConfig(true); toast("已放弃未发布的修改。"); },
+    "btn-reload": function () { loadConfig(); },
+    "btn-check-pages": checkPages,
+    "btn-preview-mnt": function () {
+      var box = $("mnt-preview");
+      box.hidden = false;
+      box.innerHTML = "<h3>" + esc(CFG.maintenance.title) + "</h3><p>" + esc(CFG.maintenance.note) + "</p>" +
+        (CFG.maintenance.contact ? "<p>" + esc(CFG.maintenance.contact) + "</p>" : "");
+    },
+    "btn-reset-theme": function () {
+      CFG.theme = clone(DEFAULT.theme);
+      renderTheme(); applyThemeToRoot(); touch();
+      toast("已恢复默认配色。");
+    },
+    "btn-upload-icon": uploadIcon,
+    "btn-add-doc": newDoc,
+    "btn-add-module": newModule,
+    "btn-upload-doc": function () { $("doc-file-input").click(); },
+    "btn-open-site": function () { window.open(SITE_URL, "_blank", "noopener"); },
+    "btn-force-refresh": function () { window.open(SITE_URL + "?t=" + Date.now(), "_blank", "noopener"); },
+    "btn-export": exportConfig,
+    "btn-import": function () { $("import-file").click(); },
+    "btn-reset-cfg": resetConfig,
+    "btn-clear-local": clearLocal,
+    "btn-save-redirect": saveRedirect,
+    "btn-change-pw": changePassword
+  };
+
+  function onClick(e) {
+    var nav = e.target.closest && e.target.closest(".side-nav button");
+    if (nav) {
+      var p = nav.getAttribute("data-p");
+      document.querySelectorAll(".side-nav button").forEach(function (b) { b.classList.remove("active"); });
+      nav.classList.add("active");
+      document.querySelectorAll(".pane").forEach(function (s) { s.hidden = s.getAttribute("data-pane") !== p; });
+      return;
+    }
+    var seg = e.target.closest && e.target.closest("#icon-mode button");
+    if (seg) {
+      CFG.icon.mode = seg.getAttribute("data-mode");
+      renderIcon(); touch(); return;
+    }
+    var act = e.target.closest && e.target.closest("[data-act]");
+    if (act) {
+      var a = act.getAttribute("data-act"), i = parseInt(act.getAttribute("data-i"), 10);
+      if (a === "preset") {
+        CFG.theme.accent = act.getAttribute("data-color");
+        renderTheme(); applyThemeToRoot(); touch();
+      } else if (a === "doc-up" && i > 0) {
+        var t0 = CFG.docs[i - 1]; CFG.docs[i - 1] = CFG.docs[i]; CFG.docs[i] = t0;
+        renderDocs(); touch();
+      } else if (a === "doc-down" && i < CFG.docs.length - 1) {
+        var t1 = CFG.docs[i + 1]; CFG.docs[i + 1] = CFG.docs[i]; CFG.docs[i] = t1;
+        renderDocs(); touch();
+      } else if (a === "doc-del") {
+        CFG.docs.splice(i, 1); renderDocs(); renderOverview(); touch();
+      } else if (a === "doc-replace") {
+        replaceIndex = i; $("doc-file-input").click();
+      } else if (a === "mod-del") {
+        CFG.modules.splice(i, 1); renderModules(); renderOverview(); touch();
+      }
+      return;
+    }
+    var id = e.target.id || (e.target.closest && e.target.closest("button") && e.target.closest("button").id);
+    if (id && ACTIONS[id]) { ACTIONS[id](); }
+  }
+
+  /* ---------- 初始化 ---------- */
+  function init() {
+    $("auth-hint").textContent = "";
+    fetch("auth.json?t=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("auth"); return r.json(); })
+      .then(function (j) {
+        AUTH = j;
+        $("auth-hint").textContent = j.hint || "";
+        $("token-field").hidden = !!localStorage.getItem(SEALED_KEY);
+      })
+      .catch(function () { $("auth-hint").textContent = "验证信息读取失败，请刷新页面重试。"; });
+
+    $("login-pw").addEventListener("keydown", function (e) { if (e.key === "Enter") login(); });
+    $("btn-login").addEventListener("click", login);
+    $("link-logout").addEventListener("click", function (e) { e.preventDefault(); logout(); });
+
+    document.addEventListener("input", onField);
+    document.addEventListener("change", onField);
+    document.addEventListener("click", onClick);
+
+    $("mnt-title").addEventListener("input", function () { CFG.maintenance.title = this.value; touch(); });
+    $("mnt-note").addEventListener("input", function () { CFG.maintenance.note = this.value; touch(); });
+    $("mnt-contact").addEventListener("input", function () { CFG.maintenance.contact = this.value; touch(); });
+    $("cfg-enabled").addEventListener("change", function () {
+      CFG.enabled = this.checked; updateEnabledLabel(); renderOverview(); touch();
+    });
+
+    $("doc-file-input").addEventListener("change", function () {
+      var files = Array.prototype.slice.call(this.files || []);
+      uploadDocFiles(files, replaceIndex);
+      replaceIndex = -1; this.value = "";
+    });
+    $("import-file").addEventListener("change", function () {
+      if (this.files && this.files[0]) importConfig(this.files[0]);
+      this.value = "";
+    });
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
