@@ -51,6 +51,10 @@
     },
     icon: { mode: "text", text: "铝", color: "", url: "" },
     maintenance: { title: "站点暂时关闭", note: "页面正在维护，请稍后再访问。", contact: "" },
+    preload: {
+      mode: "smart", on_idle: true, on_hover: true,
+      prefetch_viewer: true, prefetch_previews: true, hover_delay_ms: 250
+    },
     docs: [
       { id: "shenbao", title: "大赛申报书", file: "files/shenbao.pdf", type: "pdf", date: "2026-11-06", desc: "2026 年全国青少年科学研究探究建模能力大赛申报书", summary: "项目基本信息、研究背景与选题依据、研究方案与预期成果的正式申报材料。" },
       { id: "report", title: "研究报告", file: "files/report.pdf", type: "pdf", date: "2026-11-06", desc: "郑州上街中铝产业园绿色改造方案 · 研究报告", summary: "围绕废水梯级利用与集中回用、熔炼余热回收与园区热网、铝灰及固废集中资源化三大循环系统，构建产业循环共生链，并给出投资与回收期测算。" },
@@ -106,7 +110,7 @@
     if (!j || typeof j !== "object") return c;
     if (j.enabled !== undefined) c.enabled = j.enabled;
     if (j.version !== undefined) c.version = j.version;
-    ["site", "labels", "theme", "icon", "maintenance"].forEach(function (k) {
+    ["site", "labels", "theme", "icon", "maintenance", "preload"].forEach(function (k) {
       if (j[k] && typeof j[k] === "object") {
         Object.keys(j[k]).forEach(function (kk) { c[k][kk] = j[k][kk]; });
       }
@@ -515,10 +519,28 @@
     $("redirect-target").value = localStorage.getItem(REDIRECT_KEY) || SITE_URL;
   }
 
+  function renderPreload() {
+    var p = CFG.preload || {};
+    var mode = ["off", "smart", "all"].indexOf(p.mode) >= 0 ? p.mode : "smart";
+    $("preload-mode").value = mode;
+    $("preload-idle").checked = p.on_idle !== false;
+    $("preload-hover").checked = p.on_hover !== false;
+    $("preload-viewer").checked = p.prefetch_viewer !== false;
+    $("preload-previews").checked = p.prefetch_previews !== false;
+    $("preload-delay").value = (p.hover_delay_ms == null || p.hover_delay_ms === "") ? 250 : p.hover_delay_ms;
+    var notes = {
+      off: "已关闭：网页不会在后台下载任何文档，只有访客点击时才开始加载。",
+      smart: "推荐：空闲时预热约 170KB 的轻量资源；鼠标停在卡片上约 0.25 秒后，只预取那一份文档。几乎不占带宽。",
+      all: "注意：会串行下载全部文档（合计约 8.5MB）。当前托管线路较慢，预载可能持续数分钟，且首屏之后的带宽会被占满。仅建议在访问量小、网络快时使用。"
+    };
+    $("preload-mode-note").textContent = notes[mode];
+    $("preload-mode-note").className = "panel-note" + (mode === "all" ? " warn" : "");
+  }
+
   function renderAll() {
     applyThemeToRoot();
     renderOverview(); renderPower(); renderText(); renderTheme();
-    renderIcon(); renderDocs(); renderModules(); renderTools();
+    renderIcon(); renderDocs(); renderModules(); renderTools(); renderPreload();
     updateDirty();
   }
 
@@ -551,6 +573,7 @@
     }
 
     if (bind === "enabled") updateEnabledLabel();
+    if (bind === "preload.mode") renderPreload();
     if (bind && bind.indexOf("theme.") === 0) applyThemeToRoot();
     if (bind && bind.indexOf("icon.") === 0) applyIconPreview();
     if (hexFor) { applyThemeToRoot(); applyIconPreview(); }
