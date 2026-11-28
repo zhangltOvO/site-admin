@@ -69,6 +69,15 @@
     "contact": ""
   },
 
+  "preload": {
+    "mode": "smart",
+    "on_idle": true,
+    "on_hover": true,
+    "prefetch_viewer": true,
+    "prefetch_previews": true,
+    "hover_delay_ms": 250
+  },
+
   "docs": [
     {
       "id": "shenbao",
