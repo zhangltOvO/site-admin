@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "revision": 1,
   "enabled": true,
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
@@ -10,33 +11,6 @@
     "school": "郑州市第二高级中学 · 高中组 · 科学与工程创新实践",
     "foot_domain": "hrgc.cc.cd",
     "foot_note": ""
-  },
-  "labels": {
-    "title_suffix": " · 项目资料站",
-    "nav_docs": "文档资料",
-    "nav_modules": "计算工具",
-    "sec_docs": "文档资料",
-    "sec_docs_hint": "点击卡片查看文件内容",
-    "sec_modules": "工具模块",
-    "sec_modules_hint": "预留扩展入口",
-    "meta_team": "团队：",
-    "card_updated": "更新 ",
-    "card_view": "查看 →",
-    "badge_ready": "已上线",
-    "badge_pending": "开发中 · 预留入口",
-    "module_open": "打开工具",
-    "foot_team_suffix": " 项目组",
-    "doc_pdf": "PDF 文档",
-    "doc_image": "图片",
-    "viewer_brand": "← 项目资料站",
-    "viewer_back": "← 返回主界面",
-    "viewer_open_pdf": "在新标签页打开 PDF",
-    "viewer_not_found": "未找到对应文档",
-    "viewer_not_found_desc": "请从主界面选择要查看的文件。",
-    "viewer_date": "更新日期 ",
-    "viewer_file": "文件 ",
-    "loading": "正在加载…",
-    "config_error": "配置读取失败，已显示默认设置。"
   },
   "theme": {
     "accent": "#0a6640",
@@ -71,6 +45,62 @@
     "prefetch_previews": true,
     "hover_delay_ms": 250
   },
+  "labels": {
+    "title_suffix": " · 项目资料站",
+    "nav_docs": "文档资料",
+    "nav_modules": "计算工具",
+    "sec_docs": "文档资料",
+    "sec_docs_hint": "点击卡片查看文件内容",
+    "sec_modules": "工具模块",
+    "sec_modules_hint": "预留扩展入口",
+    "meta_team": "团队：",
+    "card_updated": "更新 ",
+    "card_view": "查看 →",
+    "badge_ready": "已上线",
+    "badge_pending": "开发中 · 预留入口",
+    "module_open": "打开工具",
+    "foot_team_suffix": " 项目组",
+    "doc_pdf": "PDF 文档",
+    "doc_image": "图片",
+    "viewer_open_file": "打开 / 下载文件",
+    "viewer_no_preview": "此类型文件无法在网页内预览，请点上方按钮打开或下载。",
+    "viewer_brand": "← 项目资料站",
+    "viewer_back": "← 返回主界面",
+    "viewer_open_pdf": "在新标签页打开 PDF",
+    "viewer_not_found": "未找到对应文档",
+    "viewer_not_found_desc": "请从主界面选择要查看的文件。",
+    "viewer_date": "更新日期 ",
+    "viewer_file": "文件 ",
+    "loading": "正在加载…",
+    "config_error": "配置读取失败，已显示默认设置。"
+  },
+  "docTypes": [
+    {
+      "id": "pdf",
+      "label": "",
+      "ext": "pdf"
+    },
+    {
+      "id": "image",
+      "label": "",
+      "ext": "png,jpg,jpeg,gif,webp,svg,bmp"
+    },
+    {
+      "id": "ppt",
+      "label": "PPT 演示",
+      "ext": "ppt,pptx,pps,pot,ppsx,pptm"
+    },
+    {
+      "id": "html",
+      "label": "HTML 网页",
+      "ext": "html,htm"
+    },
+    {
+      "id": "excel",
+      "label": "Excel 表格",
+      "ext": "xls,xlsx,xlsm,xlsb,csv"
+    }
+  ],
   "docs": [
     {
       "id": "shenbao",
