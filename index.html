@@ -57,12 +57,13 @@
     <div class="admin-head">
       <div>
         <h1>站点管理</h1>
-        <p class="admin-sub" id="admin-sub">修改后点击「发布到站点」生效，通常 1–2 分钟内更新。</p>
+        <p class="admin-sub" id="admin-sub">修改后点「保存本页设置」即覆盖写入配置库，通常 1–2 分钟内生效。</p>
+        <div class="status" id="save-status"></div>
       </div>
       <div class="dirty-bar" id="dirty-bar" hidden>
         <span class="dirty-dot"></span>
         <span>有未发布的修改</span>
-        <button class="btn primary" id="btn-publish">发布到站点</button>
+        <button class="btn primary" id="btn-publish">保存全部设置并发布</button>
         <button class="btn" id="btn-discard">放弃修改</button>
       </div>
     </div>
@@ -76,6 +77,7 @@
         <button data-p="icon">网页图标</button>
         <button data-p="docs">文档管理</button>
         <button data-p="modules">模块管理</button>
+        <button data-p="html">HTML 模块</button>
         <button data-p="preload">预载策略</button>
         <button data-p="tools">常用管理</button>
       </nav>
@@ -124,6 +126,7 @@
             <div class="btn-row"><button class="btn primary" id="btn-preview-mnt">预览维护页样式</button></div>
             <div id="mnt-preview" class="mnt-preview" hidden></div>
           </div>
+            <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">保存后覆盖原有设置，并同步写入主站与后台配置库。</span></div>
         </section>
 
         <!-- 文字设置 -->
@@ -133,6 +136,7 @@
             <p class="panel-note">按位置分组列出主站全部可改文案。修改后点右上角「发布到站点」。</p>
             <div id="text-groups"></div>
           </div>
+            <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">保存后覆盖原有设置，并同步写入主站与后台配置库。</span></div>
         </section>
 
         <!-- 外观颜色 -->
@@ -171,6 +175,7 @@
             <div class="radius-grid" id="radius-grid"></div>
             <div class="btn-row"><button class="btn" id="btn-reset-theme">恢复默认配色</button></div>
           </div>
+            <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">保存后覆盖原有设置，并同步写入主站与后台配置库。</span></div>
         </section>
 
         <!-- 网页图标 -->
@@ -203,6 +208,7 @@
             </div>
             <div class="status" id="icon-status"></div>
           </div>
+            <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">保存后覆盖原有设置，并同步写入主站与后台配置库。</span></div>
         </section>
 
         <!-- 文档管理 -->
@@ -220,6 +226,23 @@
             <div id="docs-table-box" class="table-scroll"></div>
             <div class="status" id="docs-status"></div>
           </div>
+
+          <div class="admin-panel">
+            <h2>文件类型</h2>
+            <p class="panel-note">
+              默认支持 PDF、图片、PPT、HTML、Excel。可新增自定义类型、修改显示名称与关联扩展名；
+              上传文件时按扩展名自动识别类型。改名后主界面卡片标签与查看页会同步变化。
+            </p>
+            <div id="types-box" class="table-scroll"></div>
+            <div class="row">
+              <div class="field"><label for="new-type-id">类型 ID（英文 / 数字 / - _）</label><input type="text" id="new-type-id" placeholder="例如 word"></div>
+              <div class="field"><label for="new-type-label">显示名称</label><input type="text" id="new-type-label" placeholder="例如 Word 文档"></div>
+              <div class="field"><label for="new-type-ext">关联扩展名（逗号分隔）</label><input type="text" id="new-type-ext" placeholder="doc,docx"></div>
+            </div>
+            <div class="btn-row"><button class="btn" id="btn-add-type">＋ 新增类型</button></div>
+            <div class="status" id="types-status"></div>
+          </div>
+            <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">保存后覆盖原有设置，并同步写入主站与后台配置库。</span></div>
         </section>
 
         <!-- 模块管理 -->
@@ -230,6 +253,32 @@
             <div class="btn-row"><button class="btn" id="btn-add-module">＋ 新增模块</button></div>
             <div id="modules-table-box"></div>
             <div class="status" id="modules-status"></div>
+          </div>
+            <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">保存后覆盖原有设置，并同步写入主站与后台配置库。</span></div>
+        </section>
+
+        <!-- HTML 模块 -->
+        <section class="pane" data-pane="html" hidden>
+          <div class="admin-panel">
+            <h2>HTML 模块上传</h2>
+            <p class="panel-note">
+              选择 .html / .htm 文件后自动保存到主站 <b>modules/</b> 目录，立即可通过独立网址访问，
+              并在首页「工具模块」区自动生成入口卡片。无需手动填写链接或额外配置。
+            </p>
+            <div class="field">
+              <label for="html-file-input">选择 HTML 文件（可多选，支持中文文件名）</label>
+              <input type="file" id="html-file-input" accept=".html,.htm,text/html" multiple>
+            </div>
+            <div class="btn-row">
+              <button class="btn primary" id="btn-upload-html">上传并自动生成入口</button>
+            </div>
+            <div class="status" id="html-status"></div>
+          </div>
+          <div class="admin-panel">
+            <h2>已挂载的子网页</h2>
+            <p class="panel-note">名称可直接编辑；「打开」在新标签访问；删除会同时移除仓库文件与入口卡片。</p>
+            <div id="html-modules-box"></div>
+            <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">改名、调整说明后点此保存。</span></div>
           </div>
         </section>
 
@@ -308,6 +357,7 @@
               图片预览图的缓存命中效果最明显。修改后点右上角「发布到站点」，1–2 分钟生效。
             </p>
           </div>
+            <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">保存后覆盖原有设置，并同步写入主站与后台配置库。</span></div>
         </section>
 
         <!-- 常用管理 -->
