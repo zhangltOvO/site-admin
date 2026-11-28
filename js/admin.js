@@ -56,10 +56,7 @@
       prefetch_viewer: true, prefetch_previews: true, hover_delay_ms: 250
     },
     docs: [
-      { id: "shenbao", title: "大赛申报书", file: "files/shenbao.pdf", type: "pdf",
-        pages: ["files/shenbao_p1.webp", "files/shenbao_p2.webp", "files/shenbao_p3.webp", "files/shenbao_p4.webp",
-                "files/shenbao_p5.webp", "files/shenbao_p6.webp", "files/shenbao_p7.webp", "files/shenbao_p8.webp"],
-        date: "2026-11-06", desc: "2026 年全国青少年科学研究探究建模能力大赛申报书", summary: "项目基本信息、研究背景与选题依据、研究方案与预期成果的正式申报材料。" },
+      { id: "shenbao", title: "大赛申报书", file: "files/shenbao.pdf", type: "pdf", date: "2026-11-06", desc: "2026 年全国青少年科学研究探究建模能力大赛申报书", summary: "项目基本信息、研究背景与选题依据、研究方案与预期成果的正式申报材料。" },
       { id: "report", title: "研究报告", file: "files/report.pdf", type: "pdf", date: "2026-11-06", desc: "郑州上街中铝产业园绿色改造方案 · 研究报告", summary: "围绕废水梯级利用与集中回用、熔炼余热回收与园区热网、铝灰及固废集中资源化三大循环系统，构建产业循环共生链，并给出投资与回收期测算。" },
       { id: "log", title: "科学探究日志", file: "files/log.pdf", type: "pdf", date: "2026-11-06", desc: "郑州上街中铝产业园绿色改造方案 · 科学探究日志", summary: "记录实地调研、访谈、建模与方案迭代全过程的探究日志。" },
       { id: "zhanban", title: "项目展板", file: "files/zhanban.jpg", type: "image", date: "2026-11-06", desc: "项目展板（一图速览）", summary: "核心创新点、三大循环系统流程、园区循环共生链与预期指标总览。" }
@@ -533,8 +530,8 @@
     $("preload-delay").value = (p.hover_delay_ms == null || p.hover_delay_ms === "") ? 250 : p.hover_delay_ms;
     var notes = {
       off: "已关闭：网页不会在后台下载任何文档，只有访客点击时才开始加载。",
-      smart: "推荐：空闲时预热约 250KB 的轻量资源（查看页骨架、展板预览、各文档首页轻量图）；鼠标停在卡片上约 0.25 秒后，只预取那一份文档的轻量页。几乎不占带宽。",
-      all: "注意：会串行预载全部轻量页（合计约 1MB）。原始大文件不会自动下载，仍由访客点「打开原件」时才加载，避免占满慢速线路。"
+      smart: "推荐：空闲时预热约 170KB 的轻量资源；鼠标停在卡片上约 0.25 秒后，只预取那一份文档。几乎不占带宽。",
+      all: "注意：会串行下载全部文档（合计约 8.5MB）。当前托管线路较慢，预载可能持续数分钟，且首屏之后的带宽会被占满。仅建议在访问量小、网络快时使用。"
     };
     $("preload-mode-note").textContent = notes[mode];
     $("preload-mode-note").className = "panel-note" + (mode === "all" ? " warn" : "");
@@ -630,12 +627,10 @@
       else if (targetIndex >= 0 && i === 0) {
         CFG.docs[targetIndex].file = path;
         CFG.docs[targetIndex].type = /\.(png|jpe?g|gif|webp|svg)$/i.test(f.name) ? "image" : "pdf";
-        /* 原文件已替换，旧的逐页轻量图不再对应，移除后查看页直接使用新文件 */
-        delete CFG.docs[targetIndex].pages;
       }
     }
     if (targetIndex >= 0) { renderDocs(); touch(); }
-    status("docs-status", errs.length ? "部分失败：" + errs.join("；") : "上传完成：" + files.length + " 个文件（若替换了原件，轻量预览已停用）。", errs.length ? "err" : "ok");
+    status("docs-status", errs.length ? "部分失败：" + errs.join("；") : "上传完成：" + files.length + " 个文件。", errs.length ? "err" : "ok");
   }
 
   function safeUrl(u) {
