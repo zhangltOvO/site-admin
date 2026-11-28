@@ -83,6 +83,7 @@
 .commit-line span.t { color: var(--text-3); font-size: 12px; white-space: nowrap; }
 
 /* ---------- 开关 ---------- */
+.panel-note.warn { font-weight: 600; color: var(--text); }
 .switch-row { display: flex; align-items: center; gap: 16px; margin-top: 6px; }
 .switch { display: inline-flex; cursor: pointer; }
 .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
