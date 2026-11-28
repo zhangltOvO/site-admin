@@ -1,7 +1,6 @@
 {
   "version": 1,
   "enabled": true,
-
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
     "subtitle": "2026 年全国青少年科学研究探究建模能力大赛 · 项目资料站",
@@ -12,7 +11,6 @@
     "foot_domain": "hrgc.cc.cd",
     "foot_note": ""
   },
-
   "labels": {
     "title_suffix": " · 项目资料站",
     "nav_docs": "文档资料",
@@ -40,7 +38,6 @@
     "loading": "正在加载…",
     "config_error": "配置读取失败，已显示默认设置。"
   },
-
   "theme": {
     "accent": "#0a6640",
     "accent_text": "#ffffff",
@@ -55,45 +52,31 @@
     "radius_ctrl": 10,
     "radius_chip": 6
   },
-
   "icon": {
     "mode": "text",
     "text": "铝",
     "color": "",
     "url": ""
   },
-
   "maintenance": {
     "title": "站点暂时关闭",
     "note": "页面正在维护，请稍后再访问。",
     "contact": ""
   },
-
   "preload": {
-    "mode": "smart",
+    "mode": "off",
     "on_idle": true,
     "on_hover": true,
     "prefetch_viewer": true,
     "prefetch_previews": true,
     "hover_delay_ms": 250
   },
-
   "docs": [
     {
       "id": "shenbao",
       "title": "大赛申报书",
       "file": "files/shenbao.pdf",
       "type": "pdf",
-      "pages": [
-        "files/shenbao_p1.webp",
-        "files/shenbao_p2.webp",
-        "files/shenbao_p3.webp",
-        "files/shenbao_p4.webp",
-        "files/shenbao_p5.webp",
-        "files/shenbao_p6.webp",
-        "files/shenbao_p7.webp",
-        "files/shenbao_p8.webp"
-      ],
       "date": "2026-11-06",
       "desc": "2026 年全国青少年科学研究探究建模能力大赛申报书",
       "summary": "项目基本信息、研究背景与选题依据、研究方案与预期成果的正式申报材料。"
@@ -126,7 +109,6 @@
       "summary": "核心创新点、三大循环系统流程、园区循环共生链与预期指标总览。"
     }
   ],
-
   "modules": [
     {
       "id": "calc",
