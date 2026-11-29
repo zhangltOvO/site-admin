@@ -424,6 +424,14 @@
     if (!TOKEN) { toast("请先登录。"); return false; }
     saving = true;
     collectAll();
+    /* 兼容保护：旧版后台页面（带 preview.office_online 开关）保存时会把
+       desktop_pdfjs 写回 false、office_online 写回 true，等于把「电脑端
+       改用站内本地预览」撤销。微软在线预览服务已移除，此处统一纠正，
+       用户其它设置（含预载模式、文字、颜色、模块）一律不受影响。 */
+    if (CFG.preview && CFG.preview.office_online === true) {
+      CFG.preview.office_online = false;
+      CFG.preview.desktop_pdfjs = true;
+    }
     CFG.revision = (Number(CFG.revision) || 0) + 1;
     CFG.updated_at = new Date().toISOString();
     var text = JSON.stringify(CFG, null, 2) + "\n";
