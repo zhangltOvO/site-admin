@@ -41,6 +41,12 @@
       foot_team_suffix: " 项目组", doc_pdf: "PDF 文档", doc_image: "图片",
       viewer_open_file: "打开 / 下载文件",
       viewer_no_preview: "此类型文件无法在网页内预览，请点上方按钮打开或下载。",
+      viewer_pdf_loading: "正在载入文档，请稍候…", viewer_pdf_page: "页",
+      viewer_pdf_prev: "上一页", viewer_pdf_next: "下一页",
+      viewer_pdf_failed: "在线预览加载失败，请点「打开 / 下载文件」查看原件。",
+      viewer_use_pdfjs: "用网页预览", viewer_use_native: "用系统预览",
+      viewer_office_hint: "正在通过在线预览服务打开。若长时间空白，请点「打开 / 下载文件」。",
+      viewer_zoom_hint: "双指可缩放，点击图片可放大查看",
       viewer_brand: "← 项目资料站", viewer_back: "← 返回主界面",
       viewer_open_pdf: "在新标签页打开 PDF", viewer_not_found: "未找到对应文档",
       viewer_not_found_desc: "请从主界面选择要查看的文件。",
@@ -58,6 +64,10 @@
     preload: {
       mode: "smart", on_idle: true, on_hover: true,
       prefetch_viewer: true, prefetch_previews: true, hover_delay_ms: 250
+    },
+    preview: {
+      mobile_auto: true, pdf_engine: "pdfjs", office_online: true,
+      desktop_pdfjs: false, max_dpr: 2
     },
     docTypes: [
       { id: "pdf", label: "", ext: "pdf" },
@@ -475,7 +485,12 @@
       ["labels.viewer_back", "返回主界面按钮"], ["labels.viewer_open_pdf", "新标签打开 PDF 按钮"],
       ["labels.viewer_open_file", "打开 / 下载文件按钮"], ["labels.viewer_no_preview", "无法内嵌预览提示"],
       ["labels.viewer_not_found", "文档不存在标题"], ["labels.viewer_not_found_desc", "文档不存在说明"],
-      ["labels.viewer_date", "更新日期前缀"], ["labels.viewer_file", "文件名前缀"]
+      ["labels.viewer_date", "更新日期前缀"], ["labels.viewer_file", "文件名前缀"],
+      ["labels.viewer_pdf_loading", "PDF 载入提示"], ["labels.viewer_pdf_page", "页码单位"],
+      ["labels.viewer_pdf_prev", "上一页按钮"], ["labels.viewer_pdf_next", "下一页按钮"],
+      ["labels.viewer_pdf_failed", "预览失败提示"],
+      ["labels.viewer_use_pdfjs", "切换为网页预览按钮"], ["labels.viewer_use_native", "切换为系统预览按钮"],
+      ["labels.viewer_office_hint", "Office 在线预览提示"], ["labels.viewer_zoom_hint", "图片缩放提示"]
     ]}
   ];
 
@@ -775,10 +790,23 @@
       saved && r.ok ? "ok" : "err");
   }
 
+  function renderPreview() {
+    var p = CFG.preview || {};
+    var set = function (id, key, def) {
+      var el = $(id); if (!el) return;
+      el.checked = p[key] === undefined ? def : !!p[key];
+    };
+    set("pv-mobile", "mobile_auto", true);
+    set("pv-office", "office_online", true);
+    set("pv-desktop", "desktop_pdfjs", false);
+    var en = $("pv-engine"); if (en) en.value = p.pdf_engine === "native" ? "native" : "pdfjs";
+    var dp = $("pv-dpr"); if (dp) dp.value = (p.max_dpr == null || p.max_dpr === "") ? 2 : p.max_dpr;
+  }
+
   function renderAll() {
     applyThemeToRoot();
     renderOverview(); renderPower(); renderText(); renderTheme();
-    renderIcon(); renderDocs(); renderTypes(); renderModules(); renderHtml(); renderTools(); renderPreload();
+    renderIcon(); renderDocs(); renderTypes(); renderModules(); renderHtml(); renderTools(); renderPreload(); renderPreview();
     updateDirty();
   }
 
