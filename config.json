@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": 33,
+  "revision": 34,
   "enabled": true,
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
@@ -31,15 +31,6 @@
     "doc_image": "图片",
     "viewer_open_file": "打开 / 下载文件",
     "viewer_no_preview": "此类型文件无法在网页内预览，请点上方按钮打开或下载。",
-    "viewer_brand": "← 项目资料站",
-    "viewer_back": "← 返回主界面",
-    "viewer_open_pdf": "在新标签页打开 PDF",
-    "viewer_not_found": "未找到对应文档",
-    "viewer_not_found_desc": "请从主界面选择要查看的文件。",
-    "viewer_date": "更新日期 ",
-    "viewer_file": "文件 ",
-    "loading": "正在加载…",
-    "config_error": "配置读取失败，已显示默认设置。",
     "viewer_pdf_loading": "正在载入文档，请稍候…",
     "viewer_pdf_page": "页",
     "viewer_pdf_prev": "上一页",
@@ -49,6 +40,15 @@
     "viewer_use_native": "用系统预览",
     "viewer_office_hint": "正在通过在线预览服务打开。若长时间空白，请点「打开 / 下载文件」。",
     "viewer_zoom_hint": "双指可缩放，点击图片可放大查看",
+    "viewer_brand": "← 项目资料站",
+    "viewer_back": "← 返回主界面",
+    "viewer_open_pdf": "在新标签页打开 PDF",
+    "viewer_not_found": "未找到对应文档",
+    "viewer_not_found_desc": "请从主界面选择要查看的文件。",
+    "viewer_date": "更新日期 ",
+    "viewer_file": "文件 ",
+    "loading": "正在加载…",
+    "config_error": "配置读取失败，已显示默认设置。",
     "viewer_sheet_loading": "正在本地解析表格…",
     "viewer_sheet_failed": "表格解析失败，请点「打开 / 下载文件」用表格软件查看。",
     "viewer_sheet_hint": "表格在网页内本地解析，不会上传到任何外部服务。",
@@ -88,6 +88,14 @@
     "prefetch_viewer": true,
     "prefetch_previews": true,
     "hover_delay_ms": 250
+  },
+  "preview": {
+    "mobile_auto": true,
+    "pdf_engine": "pdfjs",
+    "desktop_pdfjs": false,
+    "local_office": true,
+    "office_online": true,
+    "max_dpr": 2
   },
   "docTypes": [
     {
@@ -185,15 +193,7 @@
       "date": "2026-11-28"
     }
   ],
-  "updated_at": "2026-11-29T04:29:49.491Z",
-  "preview": {
-    "mobile_auto": true,
-    "pdf_engine": "pdfjs",
-    "desktop_pdfjs": true,
-    "local_office": true,
-    "office_online": false,
-    "max_dpr": 2
-  },
+  "updated_at": "2026-11-29T04:38:33.943Z",
   "subpages": {
     "back_link": true,
     "label": "← 返回主界面"
