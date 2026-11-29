@@ -47,6 +47,12 @@
       viewer_use_pdfjs: "用网页预览", viewer_use_native: "用系统预览",
       viewer_office_hint: "正在通过在线预览服务打开。若长时间空白，请点「打开 / 下载文件」。",
       viewer_zoom_hint: "双指可缩放，点击图片可放大查看",
+      viewer_sheet_loading: "正在本地解析表格…",
+      viewer_sheet_failed: "表格解析失败，请点「打开 / 下载文件」用表格软件查看。",
+      viewer_sheet_hint: "表格在网页内本地解析，不会上传到任何外部服务。",
+      viewer_text_loading: "正在读取文件内容…",
+      viewer_text_failed: "文件读取失败，请点「打开 / 下载文件」。",
+      viewer_ppt_hint: "演示文稿 / Word 文档无法在网页内还原排版，请点「打开 / 下载文件」用 Office 或 WPS 查看。",
       viewer_brand: "← 项目资料站", viewer_back: "← 返回主界面",
       viewer_open_pdf: "在新标签页打开 PDF", viewer_not_found: "未找到对应文档",
       viewer_not_found_desc: "请从主界面选择要查看的文件。",
@@ -66,9 +72,10 @@
       prefetch_viewer: true, prefetch_previews: true, hover_delay_ms: 250
     },
     preview: {
-      mobile_auto: true, pdf_engine: "pdfjs", office_online: true,
-      desktop_pdfjs: false, max_dpr: 2
+      mobile_auto: true, pdf_engine: "pdfjs", office_online: false,
+      desktop_pdfjs: true, local_office: true, max_dpr: 2
     },
+    subpages: { back_link: true, label: "← 返回主界面" },
     docTypes: [
       { id: "pdf", label: "", ext: "pdf" },
       { id: "image", label: "", ext: "png,jpg,jpeg,gif,webp,svg,bmp" },
@@ -150,6 +157,8 @@
     c.docTypes = c.docTypes.filter(function (t) { return t && t.id; });
     if (!Array.isArray(c.docs)) c.docs = clone(DEFAULT.docs);
     if (!Array.isArray(c.modules)) c.modules = clone(DEFAULT.modules);
+    if (!c.preview || typeof c.preview !== "object") c.preview = clone(DEFAULT.preview);
+    if (!c.subpages || typeof c.subpages !== "object") c.subpages = clone(DEFAULT.subpages);
     c.revision = Number(c.revision) || 1;
     return c;
   }
@@ -260,6 +269,46 @@
     var j = {}; try { j = await r.json(); } catch (e) {}
     return { ok: false, message: j.message || r.status };
   }
+  /* ---------- 子页面左上角返回键 ----------
+     与 deploy_safe.py 的 inject_back 完全一致，保证后台上传与批量修复结果相同。
+     幂等：检测到 hrgc-back 标记就不再注入；只插入一段自包含 HTML，
+     不改动上传文件原有的结构、样式与脚本。 */
+  var BACK_MARK = "hrgc-back";
+  var BACK_STYLE =
+    '<style>' +
+    '.hrgc-back{position:fixed;top:12px;left:12px;z-index:2147483647;' +
+    'display:inline-flex;align-items:center;gap:6px;' +
+    'font:14px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;' +
+    'color:#111;background:rgba(255,255,255,.94);border:1px solid #ccc;border-radius:2px;' +
+    'padding:8px 12px;text-decoration:none;box-shadow:0 1px 4px rgba(0,0,0,.12);opacity:.92}' +
+    '.hrgc-back:hover{background:#111;color:#fff;border-color:#111;opacity:1}' +
+    '@media (max-width:640px){.hrgc-back{top:8px;left:8px;font-size:13px;padding:7px 10px}}' +
+    '</style>';
+  function backBlock(label) {
+    return "<!-- HRGC:BACKLINK -->\n" + BACK_STYLE +
+      '<a class="hrgc-back" href="/index.html" title="返回项目资料站主页">' +
+      esc(label || "← 返回主界面") + '</a>\n';
+  }
+  function injectBackLink(html, label) {
+    html = String(html || "");
+    if (html.indexOf(BACK_MARK) >= 0) return { text: html, changed: false };
+    var block = backBlock(label);
+    var m = /(<body\b[^>]*>)/i.exec(html);
+    if (m) {
+      var at = m.index + m[1].length;
+      return { text: html.slice(0, at) + "\n" + block + html.slice(at), changed: true };
+    }
+    m = /(<\/head\s*>)/i.exec(html);
+    if (m) return { text: html.slice(0, m.index) + block + html.slice(m.index), changed: true };
+    return { text: block + html, changed: true };
+  }
+  function subpageLabel() {
+    return ((CFG && CFG.subpages) || {}).label || "← 返回主界面";
+  }
+  function subpageBackOn() {
+    return !CFG || !CFG.subpages || CFG.subpages.back_link !== false;
+  }
+
   function fileToText(file) {
     return new Promise(function (resolve, reject) {
       var r = new FileReader();
@@ -490,7 +539,10 @@
       ["labels.viewer_pdf_prev", "上一页按钮"], ["labels.viewer_pdf_next", "下一页按钮"],
       ["labels.viewer_pdf_failed", "预览失败提示"],
       ["labels.viewer_use_pdfjs", "切换为网页预览按钮"], ["labels.viewer_use_native", "切换为系统预览按钮"],
-      ["labels.viewer_office_hint", "Office 在线预览提示"], ["labels.viewer_zoom_hint", "图片缩放提示"]
+      ["labels.viewer_office_hint", "Office 在线预览提示"], ["labels.viewer_zoom_hint", "图片缩放提示"],
+      ["labels.viewer_sheet_loading", "表格解析中提示"], ["labels.viewer_sheet_failed", "表格解析失败提示"],
+      ["labels.viewer_sheet_hint", "本地表格预览说明"], ["labels.viewer_text_loading", "文本读取中提示"],
+      ["labels.viewer_text_failed", "文本读取失败提示"], ["labels.viewer_ppt_hint", "PPT / Word 打开提示"]
     ]}
   ];
 
@@ -751,6 +803,8 @@
       try { text = await fileToText(f); } catch (e) { errs.push(f.name + "（读取失败）"); continue; }
       var tm = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(text), title = "";
       if (tm) title = tm[1].replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim().slice(0, 60);
+      /* 上传即自动加左上角返回键，无需访客或管理员再手动配置 */
+      if (subpageBackOn()) text = injectBackLink(text, subpageLabel()).text;
       var r = await putFile(REPO_MAIN, path, text, "后台挂载 HTML 模块 " + f.name);
       if (!r.ok) { errs.push(f.name + "（" + r.message + "）"); continue; }
       CFG.modules = CFG.modules || [];
@@ -797,10 +851,36 @@
       el.checked = p[key] === undefined ? def : !!p[key];
     };
     set("pv-mobile", "mobile_auto", true);
-    set("pv-office", "office_online", true);
-    set("pv-desktop", "desktop_pdfjs", false);
+    set("pv-local", "local_office", true);
+    set("pv-desktop", "desktop_pdfjs", true);
     var en = $("pv-engine"); if (en) en.value = p.pdf_engine === "native" ? "native" : "pdfjs";
     var dp = $("pv-dpr"); if (dp) dp.value = (p.max_dpr == null || p.max_dpr === "") ? 2 : p.max_dpr;
+    var sub = CFG.subpages || {};
+    var bk = $("pv-back"); if (bk) bk.checked = sub.back_link !== false;
+    var bl = $("pv-back-label"); if (bl) bl.value = sub.label || "← 返回主界面";
+  }
+
+  async function fixSubpageBackLinks() {
+    if (!TOKEN) { toast("请先登录。"); return; }
+    var list = htmlModules();
+    if (!list.length) { status("subpage-status", "暂无已挂载的子网页。", "err"); return; }
+    status("subpage-status", "正在检查 " + list.length + " 个子网页…");
+    var done = 0, skipped = 0, errs = [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i].m;
+      if (!m || !m.file) continue;
+      var f = await readFile(REPO_MAIN, m.file);
+      if (!f || !f.text) { errs.push(m.name + "（读取失败）"); continue; }
+      var inj = injectBackLink(f.text, subpageLabel());
+      if (!inj.changed) { skipped++; continue; }
+      var r = await putFile(REPO_MAIN, m.file, inj.text, "为子页补充返回键 " + m.name);
+      if (!r.ok) { errs.push(m.name + "（" + r.message + "）"); continue; }
+      done++;
+    }
+    status("subpage-status",
+      "已为 " + done + " 个子页补上返回键；" + skipped + " 个已有，无需改动。" +
+      (errs.length ? " 失败：" + errs.join("；") : ""),
+      errs.length ? "err" : "ok");
   }
 
   function renderAll() {
@@ -1055,6 +1135,7 @@
     "btn-add-module": newModule,
     "btn-add-type": newDocType,
     "btn-upload-html": function () { $("html-file-input").click(); },
+    "btn-fix-subpages": fixSubpageBackLinks,
     "btn-upload-doc": function () { $("doc-file-input").click(); },
     "btn-open-site": function () { window.open(SITE_URL, "_blank", "noopener"); },
     "btn-force-refresh": function () { window.open(SITE_URL + "?t=" + Date.now(), "_blank", "noopener"); },

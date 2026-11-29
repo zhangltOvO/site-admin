@@ -79,7 +79,7 @@
         <button data-p="modules">模块管理</button>
         <button data-p="html">HTML 模块</button>
         <button data-p="preload">预载策略</button>
-        <button data-p="preview">移动预览</button>
+        <button data-p="preview">在线预览</button>
         <button data-p="tools">常用管理</button>
       </nav>
 
@@ -364,12 +364,12 @@
         <!-- 移动预览 -->
         <section class="pane" data-pane="preview" hidden>
           <div class="admin-panel">
-            <h2>手机端在线预览</h2>
+            <h2>在线预览（全设备）</h2>
             <p class="panel-note">
-              手机浏览器（含微信、iOS Safari）通常无法在网页内打开 PDF，PPT / Excel 更是完全不支持内嵌预览。
-              开启后：PDF 由站点自带的 PDF.js 逐页渲染（本地文件，不依赖外部 CDN）；
-              PPT / Excel / Word 通过在线预览服务内嵌；图片支持双指缩放与点击放大。
-              桌面端仍走原来的浏览器原生预览，不受影响。
+              已移除微软在线预览服务：电脑端与手机端统一改用站点自带的本地预览，
+              文件不上传到任何第三方，不再出现长时间空白或加载缓慢。
+              PDF 用站内 PDF.js 逐页渲染；Excel / CSV 在网页内解析成可切换工作表的表格；
+              文本类文件直接显示原文；PPT / Word 无法在网页内还原排版，提供明确的打开 / 下载入口。
             </p>
             <div class="switch-row">
               <label class="switch">
@@ -377,28 +377,8 @@
                 <span class="switch-track"><span class="switch-thumb"></span></span>
               </label>
               <div>
-                <div class="switch-title">手机 / 小屏自动启用增强预览</div>
-                <div class="switch-desc">关闭后所有设备回到原来的「直接打开原文件」行为。</div>
-              </div>
-            </div>
-          </div>
-          <div class="admin-panel">
-            <h2>预览方式</h2>
-            <div class="field">
-              <label for="pv-engine">手机端 PDF 预览方式</label>
-              <select id="pv-engine" data-bind="preview.pdf_engine">
-                <option value="pdfjs">网页内逐页预览（推荐，手机可直接看）</option>
-                <option value="native">浏览器原生预览（部分手机可能空白）</option>
-              </select>
-            </div>
-            <div class="switch-row">
-              <label class="switch">
-                <input type="checkbox" id="pv-office" data-bind="preview.office_online">
-                <span class="switch-track"><span class="switch-thumb"></span></span>
-              </label>
-              <div>
-                <div class="switch-title">PPT / Excel / Word 在线预览</div>
-                <div class="switch-desc">通过在线预览服务内嵌显示；关闭后只提供「打开 / 下载文件」按钮。</div>
+                <div class="switch-title">手机 / 小屏自动启用网页内预览</div>
+                <div class="switch-desc">关闭后手机回到浏览器原生预览。</div>
               </div>
             </div>
             <div class="switch-row">
@@ -407,8 +387,28 @@
                 <span class="switch-track"><span class="switch-thumb"></span></span>
               </label>
               <div>
-                <div class="switch-title">桌面端也用网页内预览</div>
-                <div class="switch-desc">默认关闭：桌面保持浏览器自带 PDF 查看器（可搜索、打印）。</div>
+                <div class="switch-title">电脑端也用网页内 PDF 预览（推荐）</div>
+                <div class="switch-desc">默认开启：不再调用浏览器 / 微软自带的 PDF 查看器。关闭则回到系统原生预览，查看页仍可手动切换。</div>
+              </div>
+            </div>
+          </div>
+          <div class="admin-panel">
+            <h2>预览方式</h2>
+            <div class="field">
+              <label for="pv-engine">PDF 预览引擎</label>
+              <select id="pv-engine" data-bind="preview.pdf_engine">
+                <option value="pdfjs">站内 PDF.js 逐页预览（推荐）</option>
+                <option value="native">浏览器原生预览</option>
+              </select>
+            </div>
+            <div class="switch-row">
+              <label class="switch">
+                <input type="checkbox" id="pv-local" data-bind="preview.local_office">
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+              <div>
+                <div class="switch-title">表格 / 文本本地预览</div>
+                <div class="switch-desc">Excel、CSV 解析成表格，TXT、JSON 等直接显示原文；关闭后这些类型只提供打开 / 下载按钮。</div>
               </div>
             </div>
             <div class="field">
@@ -417,8 +417,33 @@
             </div>
             <p class="panel-note">
               访客可在查看页点「用网页预览 / 用系统预览」自行切换，选择记在其本机。
-              预览库压缩后约 411KB，只在需要时加载，不影响首页速度。
+              PDF.js 与表格解析库都按需加载，不影响首页速度。
             </p>
+          </div>
+          <div class="admin-panel">
+            <h2>子页面返回键</h2>
+            <p class="panel-note">
+              上传 HTML 模块时自动在子页面左上角注入固定的「返回主界面」按钮，
+              访客点进子页后随时能回到首页。注入是幂等的，不会重复添加，也不改动原页面结构。
+            </p>
+            <div class="switch-row">
+              <label class="switch">
+                <input type="checkbox" id="pv-back" data-bind="subpages.back_link">
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+              <div>
+                <div class="switch-title">上传时自动加返回键</div>
+                <div class="switch-desc">关闭后新上传的子页不再注入；已挂载的可用下方按钮补上。</div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="pv-back-label">返回键文字</label>
+              <input type="text" id="pv-back-label" data-bind="subpages.label" placeholder="← 返回主界面">
+            </div>
+            <div class="btn-row">
+              <button class="btn" id="btn-fix-subpages">为已有子页补返回键</button>
+            </div>
+            <div class="status" id="subpage-status"></div>
           </div>
           <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">保存后覆盖原有设置，并同步写入主站与后台配置库。</span></div>
         </section>
