@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": 40,
+  "revision": 41,
   "enabled": true,
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
@@ -23,7 +23,6 @@
     "meta_team": "团队：",
     "card_updated": "更新 ",
     "card_view": "查看 →",
-    "card_view_new": "",
     "badge_ready": "已上线",
     "badge_pending": "开发中 · 预留入口",
     "module_open": "打开工具",
@@ -41,11 +40,6 @@
     "viewer_use_native": "用系统预览",
     "viewer_office_hint": "正在通过在线预览服务打开。若长时间空白，请点「打开 / 下载文件」。",
     "viewer_zoom_hint": "双指可缩放，点击图片可放大查看",
-    "viewer_sheet_loading": "正在本地解析表格…",
-    "viewer_sheet_failed": "表格解析失败，请点「打开 / 下载文件」用表格软件查看。",
-    "viewer_sheet_hint": "表格在网页内本地解析，不会上传到任何外部服务。",
-    "viewer_text_loading": "正在读取文件内容…",
-    "viewer_text_failed": "文件读取失败，请点「打开 / 下载文件」。",
     "viewer_ppt_hint": "演示文稿 / Word 文档无法在网页内还原排版，请点「打开 / 下载文件」用 Office 或 WPS 查看。",
     "viewer_brand": "← 项目资料站",
     "viewer_back": "← 返回主界面",
@@ -92,28 +86,9 @@
   },
   "preview": {
     "mobile_auto": true,
-    "pdf_engine": "native",
-    "desktop_pdfjs": true,
-    "local_office": true,
-    "office_online": false,
-    "max_dpr": 1,
-    "open_new_tab": false
-  },
-  "subpages": {
-    "back_link": true,
-    "label": "← 返回主界面"
-  },
-  "watermark": {
-    "enabled": false,
-    "text": "互融共创 · 项目资料",
-    "sub": "",
-    "color": "#1f1f22",
-    "opacity": 0.16,
-    "size": 30,
-    "rotate": -30,
-    "mode": "tile",
-    "on_html": false,
-    "keep_source": true
+    "pdf_engine": "office",
+    "office_online": true,
+    "max_dpr": 1
   },
   "docTypes": [
     {
@@ -211,5 +186,5 @@
       "date": "2026-11-28"
     }
   ],
-  "updated_at": "2026-12-04T15:22:01.269Z"
+  "updated_at": "2026-12-04T15:50:53.743Z"
 }
