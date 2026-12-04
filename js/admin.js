@@ -37,6 +37,7 @@
       sec_docs: "文档资料", sec_docs_hint: "点击卡片查看文件内容",
       sec_modules: "工具模块", sec_modules_hint: "预留扩展入口",
       meta_team: "团队：", card_updated: "更新 ", card_view: "查看 →",
+      card_view_new: "打开文件 ↗",
       badge_ready: "已上线", badge_pending: "开发中 · 预留入口", module_open: "打开工具",
       foot_team_suffix: " 项目组", doc_pdf: "PDF 文档", doc_image: "图片",
       viewer_open_file: "打开 / 下载文件",
@@ -73,9 +74,24 @@
     },
     preview: {
       mobile_auto: true, pdf_engine: "pdfjs", office_online: false,
-      desktop_pdfjs: true, local_office: true, max_dpr: 2
+      desktop_pdfjs: true, local_office: true, max_dpr: 2,
+      open_new_tab: false            /* 开启后点击文档卡片直接用新标签页打开原文件 */
     },
     subpages: { back_link: true, label: "← 返回主界面" },
+    /* 上传时把水印真正写进文件内部（PDF 每页嵌入图片水印、图片叠加平铺水印）。
+       配置只影响「之后上传 / 重新生成」的文件，绝不覆盖已有用户设置。 */
+    watermark: {
+      enabled: true,
+      text: "互融共创 · 项目资料",
+      sub: "",
+      color: "#1f1f22",
+      opacity: 0.16,
+      size: 30,
+      rotate: -30,
+      mode: "tile",                 /* tile = 满页平铺；center = 中央一条 */
+      on_html: false,               /* HTML 子页是否也写入可见水印层 */
+      keep_source: true             /* 保留 files/_source/ 原件，供改水印后重新生成 */
+    },
     docTypes: [
       { id: "pdf", label: "", ext: "pdf" },
       { id: "image", label: "", ext: "png,jpg,jpeg,gif,webp,svg,bmp" },
@@ -147,10 +163,19 @@
           Object.keys(v).forEach(function (kk) { c[k][kk] = v[kk]; });
         }
       } else {
-        c[k] = v;
+        /* 深拷贝：避免 CFG 与传入的配置对象共享同一引用，
+           后续原地修改（如改水印文字）不会污染来源数据 */
+        c[k] = (v && typeof v === "object") ? clone(v) : v;
       }
     });
     return ensureShape(c);
+  }
+  /* 只补缺失键，绝不覆盖用户已保存的值（用于配置结构升级） */
+  function fillMissing(obj, tpl) {
+    Object.keys(tpl).forEach(function (k) {
+      if (obj[k] === undefined) obj[k] = clone(tpl[k]);
+    });
+    return obj;
   }
   function ensureShape(c) {
     if (!Array.isArray(c.docTypes) || !c.docTypes.length) c.docTypes = clone(DEFAULT.docTypes);
@@ -158,7 +183,10 @@
     if (!Array.isArray(c.docs)) c.docs = clone(DEFAULT.docs);
     if (!Array.isArray(c.modules)) c.modules = clone(DEFAULT.modules);
     if (!c.preview || typeof c.preview !== "object") c.preview = clone(DEFAULT.preview);
+    else fillMissing(c.preview, DEFAULT.preview);
     if (!c.subpages || typeof c.subpages !== "object") c.subpages = clone(DEFAULT.subpages);
+    if (!c.watermark || typeof c.watermark !== "object") c.watermark = clone(DEFAULT.watermark);
+    else fillMissing(c.watermark, DEFAULT.watermark);
     c.revision = Number(c.revision) || 1;
     return c;
   }
@@ -324,6 +352,328 @@
       r.onerror = reject;
       r.readAsDataURL(file);
     });
+  }
+
+  /* ============================================================
+     内嵌水印引擎 —— 上传时把水印真正写进文件内部（不是网页叠加层）
+     - 中文水印先用 Canvas 画成透明底的水印图（tile），绕开 pdf-lib 不支持中文字体的限制
+     - PDF：pdf-lib 逐页把 tile 平铺成图片水印，写进 PDF 内容流，下载/另存/新标签打开都带着
+     - JPG / PNG / WEBP：Canvas 叠加平铺水印后按原格式导出
+     - HTML 子页（可选）：把可见水印层写进 HTML 源码本身，幂等可重写
+     - PPT / Word / Excel / TXT 等：无法在浏览器内可靠还原排版并嵌入水印，原样上传并明确提示
+     - files/_source/ 保存上传时的无水印原件，供改水印后「重新生成」，绝不会二次叠加
+     ============================================================ */
+  var WM_IMG_EXT = /^(jpg|jpeg|png|webp)$/i;
+  var WM_DOC_EXT = /^(pdf|jpg|jpeg|png|webp)$/i;
+  var WM_MARK = "HRGC:WATERMARK";
+  var wmPdfLibPromise = null;
+
+  function safeFileName(name) { return String(name || "file").replace(/[^\w.\-]/g, "_"); }
+  function extOfName(name) {
+    return String(name || "").split(/[?#]/)[0].split(".").pop().toLowerCase();
+  }
+  function bytesToB64(u8) {
+    var bin = "", CH = 0x8000;
+    for (var i = 0; i < u8.length; i += CH) {
+      bin += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+    }
+    return btoa(bin);
+  }
+  function b64ToBytes(b64) {
+    var bin = atob(String(b64 || "").replace(/\s/g, ""));
+    var u8 = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }
+  function numberOr(v, def, lo, hi) {
+    var n = Number(v);
+    if (!isFinite(n)) n = def;
+    return Math.max(lo, Math.min(hi, n));
+  }
+  /* 统一读取水印配置，缺字段用 DEFAULT 兜底，数值做范围夹紧 */
+  function wmSettings() {
+    var d = DEFAULT.watermark, w = (CFG && CFG.watermark) || {}, o = {};
+    Object.keys(d).forEach(function (k) { o[k] = w[k] === undefined ? d[k] : w[k]; });
+    o.text = String(o.text == null ? "" : o.text).slice(0, 60);
+    o.sub = String(o.sub == null ? "" : o.sub).slice(0, 60);
+    o.color = /^#[0-9a-fA-F]{6}$/.test(o.color) ? o.color : d.color;
+    o.opacity = numberOr(o.opacity, d.opacity, 0.02, 0.8);
+    o.size = numberOr(o.size, d.size, 10, 120);
+    o.rotate = numberOr(o.rotate, d.rotate, -80, 80);
+    o.mode = o.mode === "center" ? "center" : "tile";
+    o.enabled = o.enabled !== false;
+    o.on_html = !!o.on_html;
+    o.keep_source = o.keep_source !== false;
+    return o;
+  }
+
+  /* 生成一张透明底、含水印文字的 PNG tile。
+     文字本身不透明，透明度由使用方显式控制（PDF 的 opacity / Canvas globalAlpha / CSS opacity），
+     这样不依赖 PNG alpha 在 PDF 里的处理，效果在所有浏览器一致。 */
+  function wmTile(wm) {
+    try {
+      if (typeof document === "undefined" || !document.createElement) return null;
+      var c = document.createElement("canvas");
+      if (!c.getContext) return null;
+      var text = String(wm.text || "").trim();
+      if (!text) return null;
+      var sub = String(wm.sub || "").trim();
+      var fs = wm.size;
+      var fam = '"AlibabaPuHuiTi","PingFang SC","Microsoft YaHei",sans-serif';
+      var mainFont = "600 " + fs + "px " + fam;
+      var subFont = "500 " + Math.round(fs * 0.7) + "px " + fam;
+      var m = c.getContext("2d");
+      if (!m || !m.measureText) return null;
+      m.font = mainFont;
+      var w1 = m.measureText(text).width;
+      m.font = subFont;
+      var w2 = sub ? m.measureText(sub).width : 0;
+      var textW = Math.max(w1, w2, fs * 2);
+      var lineH = fs * (sub ? 2.2 : 1.3);
+      var rot = wm.rotate * Math.PI / 180;
+      var cs = Math.abs(Math.cos(rot)), sn = Math.abs(Math.sin(rot));
+      /* tile 要能容纳旋转后的文字包围盒，再加留白形成平铺间距 */
+      var bw = textW * cs + lineH * sn;
+      var bh = textW * sn + lineH * cs;
+      var W = Math.ceil(bw + fs * 2.4), H = Math.ceil(bh + fs * 2.4);
+      c.width = W; c.height = H;
+      var ctx = c.getContext("2d");
+      ctx.clearRect(0, 0, W, H);
+      ctx.translate(W / 2, H / 2);
+      ctx.rotate(rot);
+      ctx.fillStyle = wm.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = mainFont;
+      ctx.fillText(text, 0, sub ? -fs * 0.55 : 0);
+      if (sub) { ctx.font = subFont; ctx.fillText(sub, 0, fs * 0.72); }
+      var dataUrl = "";
+      try { dataUrl = c.toDataURL("image/png"); } catch (e) {}
+      return {
+        canvas: c, w: W, h: H, dataUrl: dataUrl,
+        bytes: dataUrl ? b64ToBytes(String(dataUrl).split(",")[1] || "") : null
+      };
+    } catch (e) { return null; }
+  }
+
+  /* pdf-lib 只在真正处理 PDF 时按需加载，不影响后台首屏 */
+  function loadWmPdfLib() {
+    if (wmPdfLibPromise) return wmPdfLibPromise;
+    wmPdfLibPromise = new Promise(function (resolve, reject) {
+      if (typeof PDFLib !== "undefined" && PDFLib.PDFDocument) { resolve(PDFLib); return; }
+      var sc = document.createElement("script");
+      sc.src = "vendor/pdf-lib/pdf-lib.min.js";
+      sc.async = true;
+      sc.onload = function () {
+        if (typeof PDFLib === "undefined" || !PDFLib.PDFDocument) { reject(new Error("pdf-lib 未就绪")); return; }
+        resolve(PDFLib);
+      };
+      sc.onerror = function () { reject(new Error("pdf-lib 加载失败")); };
+      (document.head || document.body).appendChild(sc);
+    });
+    return wmPdfLibPromise;
+  }
+
+  async function wmPdf(bytes, wm, tile) {
+    var lib = await loadWmPdfLib();
+    var doc = await lib.PDFDocument.load(bytes, { ignoreEncryption: true });
+    var img = await doc.embedPng(tile.bytes);
+    var pages = doc.getPages(), op = wm.opacity;
+    for (var i = 0; i < pages.length; i++) {
+      var page = pages[i], size = page.getSize(), pw = size.width, ph = size.height;
+      if (wm.mode === "center") {
+        var w = pw * 0.82, h = w * tile.h / tile.w;
+        if (h > ph * 0.82) { h = ph * 0.82; w = h * tile.w / tile.h; }
+        page.drawImage(img, { x: (pw - w) / 2, y: (ph - h) / 2, width: w, height: h, opacity: op });
+      } else {
+        var tw = Math.max(60, tile.w), th = Math.max(40, tile.h);
+        for (var y = -th; y < ph + th; y += th) {
+          for (var x = -tw; x < pw + tw; x += tw) {
+            page.drawImage(img, { x: x, y: y, width: tw, height: th, opacity: op });
+          }
+        }
+      }
+    }
+    return await doc.save();   /* Uint8Array：水印已写进 PDF 内容流 */
+  }
+
+  function wmImage(bytes, ext, wm, tile) {
+    return new Promise(function (resolve, reject) {
+      var mime = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+      var url = "";
+      try {
+        var blob = new Blob([bytes], { type: mime });
+        url = URL.createObjectURL(blob);
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var c = document.createElement("canvas");
+            c.width = img.naturalWidth || img.width;
+            c.height = img.naturalHeight || img.height;
+            var ctx = c.getContext("2d");
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            ctx.globalAlpha = wm.opacity;
+            if (wm.mode === "center") {
+              ctx.drawImage(tile.canvas, (c.width - tile.w * 2) / 2, (c.height - tile.h * 2) / 2, tile.w * 2, tile.h * 2);
+            } else {
+              ctx.fillStyle = ctx.createPattern(tile.canvas, "repeat");
+              ctx.fillRect(0, 0, c.width, c.height);
+            }
+            ctx.globalAlpha = 1;
+            c.toBlob(function (out) {
+              try { if (url) URL.revokeObjectURL(url); } catch (e) {}
+              if (!out) { reject(new Error("图片导出失败")); return; }
+              fileToB64(out).then(resolve, reject);
+            }, mime, 0.92);
+          } catch (e) {
+            try { if (url) URL.revokeObjectURL(url); } catch (e2) {}
+            reject(e);
+          }
+        };
+        img.onerror = function () {
+          try { if (url) URL.revokeObjectURL(url); } catch (e) {}
+          reject(new Error("图片解码失败"));
+        };
+        img.src = url;
+      } catch (e) { reject(e); }
+    });
+  }
+
+  /* HTML 水印直接写进文件源码：一段自包含的固定水印层，pointer-events:none 不挡操作。
+     用独立标记 + 索引定位实现幂等重写，与返回键（HRGC:BACKLINK）互不干扰。 */
+  function wmHtmlBlock(wm, tile) {
+    if (!tile || !tile.dataUrl) return "";
+    var bg = wm.mode === "center"
+      ? "center center / 70% auto no-repeat"
+      : "0 0 / " + tile.w + "px " + tile.h + "px repeat";
+    return "<!-- " + WM_MARK + " -->\n" +
+      '<div class="hrgc-wm" aria-hidden="true" style="position:fixed;inset:0;z-index:2147483646;' +
+      'pointer-events:none;opacity:' + wm.opacity + ';background:' + bg +
+      " url('" + tile.dataUrl + "');\"></div>\n";
+  }
+  function stripWmHtml(html) {
+    var s = String(html || "");
+    var i = s.indexOf("<!-- " + WM_MARK + " -->");
+    if (i < 0) return s;
+    var j = s.indexOf("</div>", i);
+    if (j < 0) return s;
+    return s.slice(0, i) + s.slice(j + 6).replace(/^[ \t]*\r?\n/, "");
+  }
+  function wmHtmlText(text, wm, inject) {
+    var clean = stripWmHtml(String(text || ""));
+    if (!inject) return clean;
+    var tile = wmTile(wm), block = wmHtmlBlock(wm, tile);
+    if (!block) return clean;
+    var m = /(<body\b[^>]*>)/i.exec(clean);
+    if (m) { var at = m.index + m[1].length; return clean.slice(0, at) + "\n" + block + clean.slice(at); }
+    m = /(<\/head\s*>)/i.exec(clean);
+    if (m) return clean.slice(0, m.index) + block + clean.slice(m.index);
+    return block + clean;
+  }
+
+  /* 统一入口：输入原始字节，输出处理后的字节与状态 */
+  async function applyWatermark(bytes, ext, wm) {
+    if (!wm.enabled) return { bytes: bytes, applied: false, state: "off" };
+    var kind = ext === "pdf" ? "pdf"
+      : WM_IMG_EXT.test(ext) ? "image"
+      : (ext === "html" || ext === "htm") ? "html" : "";
+    if (!kind) return { bytes: bytes, applied: false, state: "unsupported" };
+    if (kind === "html" && !wm.on_html) return { bytes: bytes, applied: false, state: "html-off" };
+    var tile = wmTile(wm);
+    if (!tile || !tile.bytes) return { bytes: bytes, applied: false, state: "no-canvas" };
+    try {
+      if (kind === "pdf") {
+        return { bytes: await wmPdf(bytes, wm, tile), applied: true, state: "pdf" };
+      }
+      if (kind === "image") {
+        return { bytes: b64ToBytes(await wmImage(bytes, ext, wm, tile)), applied: true, state: "image" };
+      }
+      var text = new TextDecoder().decode(bytes);
+      var out = wmHtmlText(text, wm, true);
+      if (out === text) return { bytes: bytes, applied: false, state: "html-noop" };
+      return { bytes: new TextEncoder().encode(out), applied: true, state: "html" };
+    } catch (e) {
+      return { bytes: bytes, applied: false, state: "error", error: String((e && e.message) || e) };
+    }
+  }
+  function wmStateNote(state, name) {
+    if (state === "unsupported") return name + "（该类型不支持内嵌水印，已按原样上传）";
+    if (state === "error") return name + "（水印处理失败，已按原样上传）";
+    if (state === "no-canvas") return name + "（浏览器不支持画布，已按原样上传）";
+    return "";
+  }
+
+  /* 读取仓库里的原始二进制。GitHub Contents API 对 >1MB 文件不返回 content，
+     必须回退到 Git Blobs API 才能拿到完整内容（申报书 PDF 约 4.8MB）。 */
+  async function readFileRaw(repo, path) {
+    var r = await ghGet(repo, "/contents/" + encPath(path) + "?ref=" + BRANCH);
+    if (!r.ok) return null;
+    var j = await r.json();
+    var b64 = j.content ? String(j.content).replace(/\s/g, "") : "";
+    if (!b64 && j.sha) {
+      var b = await ghGet(repo, "/git/blobs/" + j.sha);
+      if (b.ok) {
+        var bj = await b.json();
+        b64 = String(bj.content || "").replace(/\s/g, "");
+      }
+    }
+    if (!b64) return null;
+    return { sha: j.sha, b64: b64 };
+  }
+
+  /* 按当前水印设置重新生成所有已上传文件。
+     源优先取 files/_source/<name>（上传时保存的无水印原件）；
+     历史文件没有副本时，把 files/<name> 视为干净原件并顺手补一份副本。
+     这样改水印文字后点一次即可全站生效，且永远不会二次叠加。 */
+  async function reprocessWatermarks() {
+    if (!TOKEN) { toast("请先登录。"); return; }
+    var wm = wmSettings();
+    var docs = (CFG.docs || []).filter(function (d) {
+      return d && /^files\//.test(String(d.file || "")) && WM_DOC_EXT.test(extOfName(d.file));
+    });
+    var mods = htmlModules().filter(function (o) { return o.m && o.m.file; });
+    if (!docs.length && !mods.length) { status("wm-status", "没有可重新生成的文件。", "err"); return; }
+    if (!confirm("将按当前水印设置重新生成 " + docs.length + " 个文档" +
+      (mods.length ? " 与 " + mods.length + " 个 HTML 子页" : "") +
+      "。\n\n" + (wm.enabled ? "当前水印：开启" : "当前水印：关闭（将恢复为无水印原件）") +
+      "\n\n此操作会覆盖线上文件，确定继续？")) return;
+
+    status("wm-status", "正在重新生成，请勿关闭页面…");
+    var done = 0, restored = 0, errs = [];
+    for (var i = 0; i < docs.length; i++) {
+      var d = docs[i], path = d.file, name = String(path).split("/").pop();
+      var srcPath = "files/_source/" + name;
+      var src = await readFileRaw(REPO_MAIN, srcPath);
+      if (!src) {
+        src = await readFileRaw(REPO_MAIN, path);
+        if (src && wm.keep_source) {
+          await putFile(REPO_MAIN, srcPath, { b64: src.b64 }, "补存无水印原件 " + name);
+        }
+      }
+      if (!src) { errs.push(name + "（读取失败）"); continue; }
+      var res = await applyWatermark(b64ToBytes(src.b64), extOfName(name), wm);
+      var r = await putFile(REPO_MAIN, path, { b64: bytesToB64(res.bytes) },
+        wm.enabled ? "重新生成内嵌水印 " + name : "恢复无水印原件 " + name);
+      if (!r.ok) errs.push(name + "（" + r.message + "）");
+      else { done++; if (!wm.enabled) restored++; }
+      status("wm-status", "已处理 " + (i + 1) + " / " + docs.length + " 个文档…");
+    }
+    for (var k = 0; k < mods.length; k++) {
+      var m = mods[k].m;
+      var f = await readFile(REPO_MAIN, m.file);
+      if (!f || f.text == null) { errs.push(m.name + "（读取失败）"); continue; }
+      var out = wmHtmlText(f.text, wm, wm.enabled && wm.on_html);
+      if (out === f.text) continue;
+      var hr = await putFile(REPO_MAIN, m.file, out,
+        wm.enabled ? "重新生成子页水印 " + m.name : "移除子页水印 " + m.name);
+      if (!hr.ok) errs.push(m.name + "（" + hr.message + "）");
+    }
+    status("wm-status",
+      "已重新生成 " + done + " 个文档" +
+      (restored ? "（已恢复无水印原件 " + restored + " 个）" : "") +
+      (mods.length ? "，并处理 " + mods.length + " 个 HTML 子页" : "") +
+      "。" + (errs.length ? " 失败：" + errs.join("；") : " 1–2 分钟内生效。"),
+      errs.length ? "err" : "ok");
   }
 
   /* ---------- 登录 ---------- */
@@ -572,10 +922,14 @@
   /* ---------- 各面板渲染 ---------- */
   function renderOverview() {
     var on = CFG.enabled !== false;
+    var wmo = wmSettings();
+    var direct = !!(CFG && CFG.preview && CFG.preview.open_new_tab);
     var items = [
       ["站点状态", on ? "已开启" : "已关闭", on ? "on" : "off"],
       ["文档数量", String((CFG.docs || []).length), ""],
       ["模块数量", String((CFG.modules || []).length), ""],
+      ["文件水印", wmo.enabled ? "已开启" : "已关闭", wmo.enabled ? "on" : "off"],
+      ["打开方式", direct ? "新标签页直开" : "站内预览", ""],
       ["配置版本", "v" + (CFG.version || 1), ""],
       ["主站域名", "hrgc.cc.cd", ""],
       ["后台入口", "admin.hrgc.cc.cd", ""]
@@ -813,6 +1167,9 @@
       if (tm) title = tm[1].replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim().slice(0, 60);
       /* 上传即自动加左上角返回键，无需访客或管理员再手动配置 */
       if (subpageBackOn()) text = injectBackLink(text, subpageLabel()).text;
+      /* 水印直接写进 HTML 源码本身；关闭水印时移除旧水印块（幂等重写） */
+      var hmWm = wmSettings();
+      text = wmHtmlText(text, hmWm, hmWm.enabled && hmWm.on_html);
       var r = await putFile(REPO_MAIN, path, text, "后台挂载 HTML 模块 " + f.name);
       if (!r.ok) { errs.push(f.name + "（" + r.message + "）"); continue; }
       CFG.modules = CFG.modules || [];
@@ -891,10 +1248,51 @@
       errs.length ? "err" : "ok");
   }
 
+  /* ---------- 水印 / 打开方式 ---------- */
+  function renderWatermark() {
+    var wm = wmSettings();
+    var set = function (id, v) { var n = $(id); if (n) n.value = v; };
+    var chk = function (id, v) { var n = $(id); if (n) n.checked = !!v; };
+    chk("wm-enabled", wm.enabled);
+    set("wm-text", wm.text);
+    set("wm-sub", wm.sub);
+    var col = $("wm-color"); if (col) col.value = wm.color;
+    set("wm-color-hex", wm.color);
+    set("wm-opacity", wm.opacity);
+    set("wm-size", wm.size);
+    set("wm-rotate", wm.rotate);
+    set("wm-mode", wm.mode);
+    chk("wm-html", wm.on_html);
+    chk("wm-keep", wm.keep_source);
+    var ot = $("cfg-open-new");
+    if (ot) ot.checked = !!(CFG && CFG.preview && CFG.preview.open_new_tab);
+    updateWmPreview();
+  }
+  function updateWmPreview() {
+    var layer = $("wm-preview-layer");
+    if (!layer || !layer.style) return;
+    var wm = wmSettings(), tile = wmTile(wm);
+    var off = $("wm-preview-off");
+    if (off) off.hidden = wm.enabled;
+    if (!tile || !tile.dataUrl) { layer.style.backgroundImage = "none"; return; }
+    layer.style.backgroundImage = 'url("' + tile.dataUrl + '")';
+    layer.style.opacity = String(wm.opacity);
+    if (wm.mode === "center") {
+      layer.style.backgroundRepeat = "no-repeat";
+      layer.style.backgroundPosition = "center center";
+      layer.style.backgroundSize = "70% auto";
+    } else {
+      layer.style.backgroundRepeat = "repeat";
+      layer.style.backgroundPosition = "0 0";
+      layer.style.backgroundSize = tile.w + "px " + tile.h + "px";
+    }
+  }
+
   function renderAll() {
     applyThemeToRoot();
     renderOverview(); renderPower(); renderText(); renderTheme();
     renderIcon(); renderDocs(); renderTypes(); renderModules(); renderHtml(); renderTools(); renderPreload(); renderPreview();
+    renderWatermark();
     updateDirty();
   }
 
@@ -936,7 +1334,9 @@
     if (bind === "preload.mode") renderPreload();
     if (bind && bind.indexOf("theme.") === 0) applyThemeToRoot();
     if (bind && bind.indexOf("icon.") === 0) applyIconPreview();
-    if (t.getAttribute("data-color-hex")) { applyThemeToRoot(); applyIconPreview(); }
+    if (bind && bind.indexOf("watermark.") === 0) updateWmPreview();
+    if (bind === "preview.open_new_tab") renderOverview();
+    if (t.getAttribute("data-color-hex")) { applyThemeToRoot(); applyIconPreview(); updateWmPreview(); }
     renderOverview();
     touch();
   }
@@ -988,12 +1388,29 @@
   }
   async function uploadDocFiles(files, targetIndex) {
     if (!files.length) return;
-    status("docs-status", "正在上传 " + files.length + " 个文件…");
-    var errs = [], unknown = [];
+    if (!TOKEN) { status("docs-status", "请先登录。", "err"); return; }
+    status("docs-status", "正在处理并上传 " + files.length + " 个文件…");
+    var wm = wmSettings();
+    var errs = [], unknown = [], wmDone = 0, wmNotes = [];
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
-      var path = "files/" + f.name.replace(/[^\w.\-]/g, "_");
-      var r = await putFile(REPO_MAIN, path, { b64: await fileToB64(f) }, "后台上传 " + f.name);
+      var name = safeFileName(f.name);
+      var path = "files/" + name;
+      var srcPath = "files/_source/" + name;
+      var ext = extOfName(f.name);
+      var origB64 = await fileToB64(f);
+      /* 水印在浏览器内写进文件字节，上传的就是带水印的成品 */
+      var res = await applyWatermark(b64ToBytes(origB64), ext, wm);
+      if (res.applied) wmDone++;
+      else { var note = wmStateNote(res.state, f.name); if (note) wmNotes.push(note); }
+
+      /* 另存一份无水印原件，供以后改水印文字时一键重新生成（不会二次叠加） */
+      if (wm.keep_source && WM_DOC_EXT.test(ext)) {
+        var sr = await putFile(REPO_MAIN, srcPath, { b64: origB64 }, "保存无水印原件 " + f.name);
+        if (!sr.ok) wmNotes.push(f.name + "（原件备份失败：" + sr.message + "）");
+      }
+      var r = await putFile(REPO_MAIN, path, { b64: bytesToB64(res.bytes) },
+        "后台上传 " + f.name + (res.applied ? "（已内嵌水印）" : ""));
       if (!r.ok) errs.push(f.name + "（" + r.message + "）");
       else if (targetIndex >= 0 && i === 0) {
         CFG.docs[targetIndex].file = path;
@@ -1001,10 +1418,17 @@
         if (dt) CFG.docs[targetIndex].type = dt;
         else unknown.push(f.name);
       }
+      status("docs-status", "已处理 " + (i + 1) + " / " + files.length + "…");
     }
     if (targetIndex >= 0) { renderDocs(); renderTypes(); touch(); }
+    var parts = [];
+    if (wmDone) parts.push("已为 " + wmDone + " 个文件把水印写进文件内部");
+    if (!wm.enabled) parts.push("水印已关闭，文件按原样上传");
+    if (wmNotes.length) parts.push(wmNotes.join("；"));
     var tail = unknown.length ? "；未识别类型（请在类型下拉中手动选择）：" + unknown.join("、") : "";
-    status("docs-status", errs.length ? "部分失败：" + errs.join("；") : "上传完成：" + files.length + " 个文件。" + tail,
+    status("docs-status",
+      (errs.length ? "部分失败：" + errs.join("；") : "上传完成：" + files.length + " 个文件。") +
+      (parts.length ? " " + parts.join("；") + "。" : "") + tail,
       errs.length ? "err" : "ok");
   }
 
@@ -1144,6 +1568,7 @@
     "btn-add-type": newDocType,
     "btn-upload-html": function () { $("html-file-input").click(); },
     "btn-fix-subpages": fixSubpageBackLinks,
+    "btn-wm-reprocess": reprocessWatermarks,
     "btn-upload-doc": function () { $("doc-file-input").click(); },
     "btn-open-site": function () { window.open(SITE_URL, "_blank", "noopener"); },
     "btn-force-refresh": function () { window.open(SITE_URL + "?t=" + Date.now(), "_blank", "noopener"); },

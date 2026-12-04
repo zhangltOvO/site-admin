@@ -76,6 +76,7 @@
         <button data-p="theme">外观颜色</button>
         <button data-p="icon">网页图标</button>
         <button data-p="docs">文档管理</button>
+        <button data-p="watermark">水印 / 打开</button>
         <button data-p="modules">模块管理</button>
         <button data-p="html">HTML 模块</button>
         <button data-p="preload">预载策略</button>
@@ -242,6 +243,119 @@
             </div>
             <div class="btn-row"><button class="btn" id="btn-add-type">＋ 新增类型</button></div>
             <div class="status" id="types-status"></div>
+          </div>
+            <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">保存后覆盖原有设置，并同步写入主站与后台配置库。</span></div>
+        </section>
+
+        <!-- 水印 / 打开方式 -->
+        <section class="pane" data-pane="watermark" hidden>
+          <div class="admin-panel">
+            <h2>上传自动加内嵌水印</h2>
+            <p class="panel-note">
+              水印不是网页上的浮层，而是在<b>上传时直接写进文件内部</b>：PDF 每一页嵌入图片水印，
+              JPG / PNG / WEBP 把水印像素叠进图片后重新导出。访客下载、另存、用新标签页打开，
+              甚至把文件转到别处，水印都跟着文件走，关掉网页也去不掉。
+            </p>
+            <div class="switch-row">
+              <label class="switch">
+                <input type="checkbox" id="wm-enabled" data-bind="watermark.enabled">
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+              <div>
+                <div class="switch-title">上传文件时自动内嵌水印</div>
+                <div class="switch-desc">关闭后新上传的文件不带水印；下方「重新生成」可把已上传文件恢复成无水印原件。</div>
+              </div>
+            </div>
+            <div class="row">
+              <div class="field"><label for="wm-text">水印文字（可改，支持中文）</label><input type="text" id="wm-text" data-bind="watermark.text" maxlength="60" placeholder="例如 互融共创 · 项目资料"></div>
+              <div class="field"><label for="wm-sub">第二行小字（可留空）</label><input type="text" id="wm-sub" data-bind="watermark.sub" maxlength="60" placeholder="留空则只显示一行"></div>
+            </div>
+            <div class="row">
+              <div class="field">
+                <label for="wm-color">水印颜色</label>
+                <div class="color-input"><input type="color" id="wm-color" data-bind="watermark.color"><input type="text" id="wm-color-hex" data-color-hex="watermark.color" spellcheck="false"></div>
+              </div>
+              <div class="field"><label for="wm-opacity">透明度（0.02 很淡 – 0.8 明显）</label><input type="number" id="wm-opacity" data-bind="watermark.opacity" min="0.02" max="0.8" step="0.02"></div>
+            </div>
+            <div class="row">
+              <div class="field"><label for="wm-size">字号（px，10–120）</label><input type="number" id="wm-size" data-bind="watermark.size" min="10" max="120" step="1"></div>
+              <div class="field"><label for="wm-rotate">倾斜角度（-80 – 80 度）</label><input type="number" id="wm-rotate" data-bind="watermark.rotate" min="-80" max="80" step="1"></div>
+              <div class="field">
+                <label for="wm-mode">排布方式</label>
+                <select id="wm-mode" data-bind="watermark.mode">
+                  <option value="tile">满页平铺（推荐）</option>
+                  <option value="center">中央一条</option>
+                </select>
+              </div>
+            </div>
+            <div class="switch-row">
+              <label class="switch"><input type="checkbox" id="wm-html" data-bind="watermark.on_html"><span class="switch-track"><span class="switch-thumb"></span></span></label>
+              <div>
+                <div class="switch-title">HTML 子页也写入可见水印层</div>
+                <div class="switch-desc">把水印层写进 HTML 源码本身（不挡点击）。默认关闭，避免盖住计算工具页面。</div>
+              </div>
+            </div>
+            <div class="switch-row">
+              <label class="switch"><input type="checkbox" id="wm-keep" data-bind="watermark.keep_source"><span class="switch-track"><span class="switch-thumb"></span></span></label>
+              <div>
+                <div class="switch-title">保留无水印原件（files/_source/）</div>
+                <div class="switch-desc">改了水印文字后点下方按钮才能重新生成；关闭可省仓库空间，但之后只能重新上传文件来换水印。</div>
+              </div>
+            </div>
+            <h3 style="font-size:14px;margin:20px 0 0">实时预览</h3>
+            <div class="wm-preview" id="wm-preview">
+              <div class="wm-preview-doc">
+                <span class="tp-chip">文档示例</span>
+                <h3>大赛申报书 / 研究报告</h3>
+                <p>这里是模拟的正文内容，用来确认水印叠加后的实际观感。改上面的文字、颜色、透明度或角度，这里会立刻变化。</p>
+              </div>
+              <div class="wm-preview-layer" id="wm-preview-layer"></div>
+              <div class="wm-preview-off" id="wm-preview-off" hidden>水印已关闭 · 上传的文件不带水印</div>
+            </div>
+            <p class="panel-note" style="margin-top:12px">
+              支持内嵌水印的类型：<b>PDF、JPG / JPEG、PNG、WEBP</b>，以及可选开启的 HTML 子页。
+              PPT / Word / Excel / TXT 等无法在浏览器内可靠还原排版并嵌入水印，会<b>按原样上传</b>并在上传结果里提示；
+              这类文件建议先另存为 PDF 再上传。改水印后请点下方按钮让已上传文件生效。
+            </p>
+          </div>
+
+          <div class="admin-panel">
+            <h2>改水印后让已上传文件生效</h2>
+            <p class="panel-note">
+              水印设置只影响「之后上传」的文件。改完文字、颜色或样式后，点一次下面的按钮，
+              会从保存的无水印原件重新生成所有已上传的文档与子页，<b>不会重复叠加</b>水印。
+              历史文件没有原件副本时，会把当前线上文件视为干净原件并自动补存一份。
+            </p>
+            <div class="btn-row">
+              <button class="btn primary" id="btn-wm-reprocess">按当前设置重新生成所有文件</button>
+            </div>
+            <div class="status" id="wm-status"></div>
+            <p class="panel-note" style="margin-top:10px">
+              提示：无水印原件保存在仓库 <code>files/_source/</code>，站点不提供入口，请不要把该路径对外分享。
+              水印用于声明归属，不是加密，无法阻止他人对文件做二次处理。
+            </p>
+          </div>
+
+          <div class="admin-panel">
+            <h2>文件打开方式</h2>
+            <p class="panel-note">
+              默认点卡片进入站内查看页（网页内预览）。开启下面开关后，访客点击文档卡片会
+              <b>直接在新标签页打开原文件</b>——因为水印已经写进文件里，用浏览器自带的 PDF / 图片查看器打开也带着水印。
+            </p>
+            <div class="switch-row">
+              <label class="switch">
+                <input type="checkbox" id="cfg-open-new" data-bind="preview.open_new_tab">
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+              <div>
+                <div class="switch-title">点击卡片直接用新标签页打开文件</div>
+                <div class="switch-desc">关闭则回到站内查看页（PDF.js 逐页预览 / 本地表格 / 图片缩放等）。</div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="cfg-open-label">开启时卡片按钮文字</label>
+              <input type="text" id="cfg-open-label" data-bind="labels.card_view_new" placeholder="打开文件 ↗">
+            </div>
           </div>
             <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">保存后覆盖原有设置，并同步写入主站与后台配置库。</span></div>
         </section>
