@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": 39,
+  "revision": 40,
   "enabled": true,
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
@@ -97,14 +97,14 @@
     "local_office": true,
     "office_online": false,
     "max_dpr": 1,
-    "open_new_tab": true
+    "open_new_tab": false
   },
   "subpages": {
     "back_link": true,
     "label": "← 返回主界面"
   },
   "watermark": {
-    "enabled": true,
+    "enabled": false,
     "text": "互融共创 · 项目资料",
     "sub": "",
     "color": "#1f1f22",
@@ -211,5 +211,5 @@
       "date": "2026-11-28"
     }
   ],
-  "updated_at": "2026-12-04T15:07:11.713Z"
+  "updated_at": "2026-12-04T15:22:01.269Z"
 }
