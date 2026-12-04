@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": 36,
+  "revision": 37,
   "enabled": true,
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
@@ -40,6 +40,12 @@
     "viewer_use_native": "用系统预览",
     "viewer_office_hint": "正在通过在线预览服务打开。若长时间空白，请点「打开 / 下载文件」。",
     "viewer_zoom_hint": "双指可缩放，点击图片可放大查看",
+    "viewer_sheet_loading": "正在本地解析表格…",
+    "viewer_sheet_failed": "表格解析失败，请点「打开 / 下载文件」用表格软件查看。",
+    "viewer_sheet_hint": "表格在网页内本地解析，不会上传到任何外部服务。",
+    "viewer_text_loading": "正在读取文件内容…",
+    "viewer_text_failed": "文件读取失败，请点「打开 / 下载文件」。",
+    "viewer_ppt_hint": "演示文稿 / Word 文档无法在网页内还原排版，请点「打开 / 下载文件」用 Office 或 WPS 查看。",
     "viewer_brand": "← 项目资料站",
     "viewer_back": "← 返回主界面",
     "viewer_open_pdf": "在新标签页打开 PDF",
@@ -48,13 +54,7 @@
     "viewer_date": "更新日期 ",
     "viewer_file": "文件 ",
     "loading": "正在加载…",
-    "config_error": "配置读取失败，已显示默认设置。",
-    "viewer_sheet_loading": "正在本地解析表格…",
-    "viewer_sheet_failed": "表格解析失败，请点「打开 / 下载文件」用表格软件查看。",
-    "viewer_sheet_hint": "表格在网页内本地解析，不会上传到任何外部服务。",
-    "viewer_text_loading": "正在读取文件内容…",
-    "viewer_text_failed": "文件读取失败，请点「打开 / 下载文件」。",
-    "viewer_ppt_hint": "演示文稿 / Word 文档无法在网页内还原排版，请点「打开 / 下载文件」用 Office 或 WPS 查看。"
+    "config_error": "配置读取失败，已显示默认设置。"
   },
   "theme": {
     "accent": "#1f1f22",
@@ -90,12 +90,16 @@
     "hover_delay_ms": 250
   },
   "preview": {
-    "mobile_auto": true,
-    "pdf_engine": "pdfjs",
+    "mobile_auto": false,
+    "pdf_engine": "native",
     "desktop_pdfjs": true,
     "local_office": true,
     "office_online": false,
-    "max_dpr": 2
+    "max_dpr": 1
+  },
+  "subpages": {
+    "back_link": true,
+    "label": "← 返回主界面"
   },
   "docTypes": [
     {
@@ -193,9 +197,5 @@
       "date": "2026-11-28"
     }
   ],
-  "updated_at": "2026-11-29T04:48:55.463Z",
-  "subpages": {
-    "back_link": true,
-    "label": "← 返回主界面"
-  }
+  "updated_at": "2026-12-04T14:39:53.777Z"
 }
