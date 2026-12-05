@@ -67,7 +67,7 @@
       prefetch_viewer: true, prefetch_previews: true, hover_delay_ms: 250
     },
     preview: {
-      mobile_auto: true, pdf_engine: "office", office_online: true,
+      mobile_auto: true, pdf_engine: "native",
       max_dpr: 2
     },
     docTypes: [
@@ -811,7 +811,7 @@
       el.checked = p[key] === undefined ? def : !!p[key];
     };
     set("pv-mobile", "mobile_auto", true);
-    var en = $("pv-engine"); if (en) en.value = p.pdf_engine === "native" ? "native" : "office";
+    var en = $("pv-engine"); if (en) en.value = "native";
     var dp = $("pv-dpr"); if (dp) dp.value = (p.max_dpr == null || p.max_dpr === "") ? 2 : p.max_dpr;
   }
 

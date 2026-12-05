@@ -364,10 +364,10 @@
         <!-- 在线预览 -->
         <section class="pane" data-pane="preview" hidden>
           <div class="admin-panel">
-            <h2>在线预览（全设备）</h2>
+            <h2>文件预览（全设备）</h2>
             <p class="panel-note">
-              电脑端与手机端统一通过微软 Office 在线预览服务内嵌打开 PDF 与 Office 文档，
-              图片在网页内缩放预览。在线预览失败时始终保留「打开 / 下载文件」按钮兜底。
+              电脑端与手机端统一用网页原生 iframe 直接嵌套 PDF（由浏览器内置阅读器 / Adobe Acrobat 插件渲染），
+              图片在网页内缩放预览。预览失败时始终保留「打开 / 下载文件」按钮兜底。
             </p>
             <div class="switch-row">
               <label class="switch">
@@ -375,7 +375,7 @@
                 <span class="switch-track"><span class="switch-thumb"></span></span>
               </label>
               <div>
-                <div class="switch-title">手机 / 小屏自动启用在线预览</div>
+                <div class="switch-title">手机 / 小屏自动嵌套预览</div>
                 <div class="switch-desc">关闭后手机回到浏览器原生预览。</div>
               </div>
             </div>
@@ -383,15 +383,14 @@
           <div class="admin-panel">
             <h2>预览方式</h2>
             <div class="field">
-              <label for="pv-engine">PDF / Office 预览引擎</label>
+              <label for="pv-engine">PDF 预览引擎</label>
               <select id="pv-engine" data-bind="preview.pdf_engine">
-                <option value="office">微软在线预览（推荐）</option>
-                <option value="native">浏览器原生预览</option>
+                <option value="native">网页原生嵌套（浏览器 / Acrobat 渲染）</option>
               </select>
             </div>
             <p class="panel-note">
-              在线预览依赖文件能被微软服务公开访问（本站为公开 HTTPS，满足条件）。
-              预览服务由微软提供，国内网络可能较慢或偶发空白，届时请点「打开 / 下载文件」查看原件。
+              PDF 直接以 iframe 嵌套在网页中，由访客浏览器内置的 PDF 阅读器或已安装的 Adobe Acrobat 插件渲染，
+              无需任何第三方服务。若空白，请点「打开 / 下载文件」查看原件。
             </p>
           </div>
             <div class="btn-row save-row"><button class="btn primary" data-save>保存本页设置</button><span class="panel-note">保存后覆盖原有设置，并同步写入主站与后台配置库。</span></div>
