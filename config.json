@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": 50,
+  "revision": 54,
   "enabled": true,
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
@@ -183,27 +183,6 @@
       "hidden": false
     }
   ],
-  "modules": [
-    {
-      "id": "html-page-mx0puh55-0",
-      "name": "园区绿色改造核算工具｜水—热—固废三链协同",
-      "status": "ready",
-      "entry": "modules/page-mx0puh55-0.html",
-      "note": "",
-      "kind": "html",
-      "file": "modules/page-mx0puh55-0.html",
-      "date": "2026-11-28"
-    },
-    {
-      "id": "html-page-mxbe5b99-0",
-      "name": "园区绿色改造核算工具",
-      "status": "ready",
-      "entry": "modules/page-mxbe5b99-0.html",
-      "note": "HTML 子网页 · 上传自动生成入口",
-      "kind": "html",
-      "file": "modules/page-mxbe5b99-0.html",
-      "date": "2026-12-06"
-    }
-  ],
-  "updated_at": "2026-12-06T05:18:41.199Z"
+  "modules": [],
+  "updated_at": "2026-12-06T05:43:38.293Z"
 }
