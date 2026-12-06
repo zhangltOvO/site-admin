@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": 44,
+  "revision": 48,
   "enabled": true,
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
@@ -130,7 +130,7 @@
     {
       "id": "shenbao",
       "title": "大赛申报书",
-      "file": "files/_______.pdf",
+      "file": "files/_______pdf.pdf",
       "type": "pdf",
       "date": "2026-11-06",
       "desc": "2026 年全国青少年科学研究探究建模能力大赛申报书",
@@ -190,5 +190,5 @@
       "date": "2026-11-28"
     }
   ],
-  "updated_at": "2026-12-06T04:10:25.218Z"
+  "updated_at": "2026-12-06T04:36:05.308Z"
 }
