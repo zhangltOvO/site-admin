@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": 54,
+  "revision": 55,
   "enabled": true,
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
@@ -183,6 +183,17 @@
       "hidden": false
     }
   ],
-  "modules": [],
-  "updated_at": "2026-12-06T05:43:38.293Z"
+  "modules": [
+    {
+      "id": "html-page-mxbf3vdt-0",
+      "name": "园区绿色改造核算工具",
+      "status": "ready",
+      "entry": "modules/page-mxbf3vdt-0.html",
+      "note": "HTML 子网页 · 上传自动生成入口",
+      "kind": "html",
+      "file": "modules/page-mxbf3vdt-0.html",
+      "date": "2026-12-06"
+    }
+  ],
+  "updated_at": "2026-12-06T05:45:33.869Z"
 }
