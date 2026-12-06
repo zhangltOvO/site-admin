@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": 42,
+  "revision": 43,
   "enabled": true,
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
@@ -119,14 +119,19 @@
       "id": "txt",
       "label": "txt文档",
       "ext": "txt"
+    },
+    {
+      "id": "word",
+      "label": "word文档",
+      "ext": "doc，docx"
     }
   ],
   "docs": [
     {
       "id": "shenbao",
       "title": "大赛申报书",
-      "file": "files/shenbao.pdf",
-      "type": "pdf",
+      "file": "files/_______.docx",
+      "type": "word",
       "date": "2026-11-06",
       "desc": "2026 年全国青少年科学研究探究建模能力大赛申报书",
       "summary": "项目基本信息、研究背景与选题依据、研究方案与预期成果的正式申报材料。",
@@ -185,5 +190,5 @@
       "date": "2026-11-28"
     }
   ],
-  "updated_at": "2026-12-05T15:09:24.365Z"
+  "updated_at": "2026-12-06T04:07:44.871Z"
 }
