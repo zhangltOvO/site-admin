@@ -236,7 +236,12 @@
     return fetch(API + "/user", { headers: authHeaders() });
   }
   async function ghGet(repo, path) {
-    return fetch(API + "/repos/" + OWNER + "/" + repo + path, { headers: authHeaders() });
+    /* cache:no-store —— 禁止浏览器缓存 API 响应。
+       否则连续保存时 readFile 可能拿到过期的 blob sha，导致 PUT 报 409 冲突。 */
+    return fetch(API + "/repos/" + OWNER + "/" + repo + path, {
+      headers: authHeaders(),
+      cache: "no-store"
+    });
   }
   async function readFile(repo, path) {
     var r = await ghGet(repo, "/contents/" + encPath(path) + "?ref=" + BRANCH);
@@ -244,7 +249,7 @@
     var j = await r.json();
     return { sha: j.sha, text: j.content ? textFromB64(j.content) : "" };
   }
-  async function putFile(repo, path, content, message) {
+  async function putFileOnce(repo, path, content, message) {
     /* content 为字符串时按 UTF-8 文本编码；传 {b64:"…"} 时视为已编码的二进制 */
     var b64 = (content && typeof content === "object" && content.b64)
       ? content.b64 : b64FromText(String(content));
@@ -254,11 +259,25 @@
     var r = await fetch(API + "/repos/" + OWNER + "/" + repo + "/contents/" + encPath(path), {
       method: "PUT",
       headers: authHeaders({ "Content-Type": "application/json" }),
+      cache: "no-store",
       body: JSON.stringify(body)
     });
     if (r.ok) return { ok: true };
     var j = {}; try { j = await r.json(); } catch (e) {}
     return { ok: false, status: r.status, message: j.message || r.status };
+  }
+  /* 409 冲突自动重试：GitHub 读写有延迟，且可能与另一标签页并发写入。
+     冲突时重新读取最新 sha 再写，最多 3 次，间隔递增。 */
+  async function putFile(repo, path, content, message) {
+    var last = null;
+    for (var i = 0; i < 3; i++) {
+      last = await putFileOnce(repo, path, content, message);
+      if (last.ok) return last;
+      var conflict = last.status === 409 || /does not match|sha/i.test(String(last.message || ""));
+      if (!conflict) return last;
+      await new Promise(function (res) { setTimeout(res, 400 * (i + 1)); });
+    }
+    return last;
   }
   async function deleteFile(repo, path, message) {
     var old = await readFile(repo, path);
