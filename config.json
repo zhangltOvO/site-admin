@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": 61,
+  "revision": 62,
   "enabled": true,
   "site": {
     "title": "郑州上街中铝产业园绿色改造方案",
@@ -195,5 +195,5 @@
       "date": "2026-12-06"
     }
   ],
-  "updated_at": "2026-12-12T15:27:37.948Z"
+  "updated_at": "2026-12-12T15:30:57.910Z"
 }
